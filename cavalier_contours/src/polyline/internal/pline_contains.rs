@@ -58,6 +58,8 @@ where
             pline1_aabb_index: Some(pline1_aabb_index),
             pos_equal_eps,
             parallel_test: options.parallel_test,
+            // (any intersect at all is found)
+            keep_end_intersects: false,
         },
     ) {
         PlineContainsResult::Intersected

@@ -17,6 +17,8 @@ use crate::{
         seg_fast_approx_bounding_box, seg_split_at_point, seg_tangent_vector,
     },
 };
+use ahash::{HashMap, HashMapExt};
+use smallvec::SmallVec;
 use static_aabb2d_index as aabb_index;
 use static_aabb2d_index::StaticAABB2DIndex;
 
@@ -505,6 +507,12 @@ where
     open1_last_idx: usize,
     open2_last_idx: usize,
     pos_equal_eps: T,
+    // Whether to keep an intersect skipped at a segment end point that the next segment does not
+    // find at its start point (see `FindIntersectsOptions::keep_end_intersects`).
+    keep_end_intersects: bool,
+    // Intersects skipped at segment end points, with the indexes of the segments expected to find
+    // them at their start points, and whether at the end of pline1's segment and of pline2's.
+    skipped_at_end: Vec<(PlineBasicIntersect<T>, bool, bool)>,
     filter: F,
 }
 
@@ -514,7 +522,13 @@ where
     O: PlineSource<Num = T> + ?Sized,
     T: Real,
 {
-    fn new(pline1: &'a P, pline2: &'a O, pos_equal_eps: T, filter: F) -> Self {
+    fn new(
+        pline1: &'a P,
+        pline2: &'a O,
+        pos_equal_eps: T,
+        keep_end_intersects: bool,
+        filter: F,
+    ) -> Self {
         Self {
             pline1,
             pline2,
@@ -524,11 +538,58 @@ where
             open1_last_idx: pline1.vertex_count() - 2,
             open2_last_idx: pline2.vertex_count() - 2,
             pos_equal_eps,
+            keep_end_intersects,
+            skipped_at_end: Vec::new(),
             filter,
         }
     }
 
+    /// Adds each intersect skipped at a segment end point that the segments expected to find it at
+    /// their start point did not (an intersect within `pos_equal_eps` of a segment's end is not
+    /// always within it of the next segment's extension, for example where the next segment
+    /// nearly parallels the other polyline).
+    fn add_lost_end_intersects(&mut self) {
+        if self.skipped_at_end.is_empty() {
+            return;
+        }
+        // intersects (and overlaps) found at segment start points, by their segment indexes
+        let mut at_start: HashMap<(usize, usize), SmallVec<[Vector2<T>; 2]>> = HashMap::new();
+        for intr in &self.result.basic_intersects {
+            at_start
+                .entry((intr.start_index1, intr.start_index2))
+                .or_default()
+                .push(intr.point);
+        }
+        for intr in &self.result.overlapping_intersects {
+            let points = at_start
+                .entry((intr.start_index1, intr.start_index2))
+                .or_default();
+            points.push(intr.point1);
+            points.push(intr.point2);
+        }
+        let skipped = std::mem::take(&mut self.skipped_at_end);
+        for (intr, end1, end2) in skipped {
+            let start1 = self.pline1.at(intr.start_index1).pos();
+            let start2 = self.pline2.at(intr.start_index2).pos();
+            let points = at_start
+                .entry((intr.start_index1, intr.start_index2))
+                .or_default();
+            let found = points.iter().any(|p| {
+                (end1 && p.fuzzy_eq_eps(start1, self.pos_equal_eps))
+                    || (end2 && p.fuzzy_eq_eps(start2, self.pos_equal_eps))
+                    || p.fuzzy_eq_eps(intr.point, self.pos_equal_eps)
+            });
+            if !found {
+                points.push(intr.point);
+                self.result.basic_intersects.push(intr);
+            }
+        }
+    }
+
     fn finish(mut self) -> PlineIntersectsCollection<T> {
+        if self.keep_end_intersects {
+            self.add_lost_end_intersects();
+        }
         if self.possible_duplicates1.is_empty() && self.possible_duplicates2.is_empty() {
             return self.result;
         }
@@ -581,25 +642,45 @@ where
     ) -> Control {
         let i1 = pline1_context.vertex_index;
         let i2 = pline2_context.vertex_index;
-        let skip_intr_at_end = |intr: Vector2<T>| {
-            // Skip an intersect at a segment endpoint because the next segment will find it at its
-            // start point. Keep it at the end of an open polyline, where there is no next segment.
-            (pline1_context
+        // Skip an intersect at a segment endpoint because the next segment will find it at its
+        // start point. Keep it at the end of an open polyline, where there is no next segment.
+        let at_end1 = |intr: Vector2<T>| {
+            pline1_context
                 .v2
                 .pos()
                 .fuzzy_eq_eps(intr, self.pos_equal_eps)
-                && (self.pline1.is_closed() || i1 != self.open1_last_idx))
-                || (pline2_context
-                    .v2
-                    .pos()
-                    .fuzzy_eq_eps(intr, self.pos_equal_eps)
-                    && (self.pline2.is_closed() || i2 != self.open2_last_idx))
+                && (self.pline1.is_closed() || i1 != self.open1_last_idx)
+        };
+        let at_end2 = |intr: Vector2<T>| {
+            pline2_context
+                .v2
+                .pos()
+                .fuzzy_eq_eps(intr, self.pos_equal_eps)
+                && (self.pline2.is_closed() || i2 != self.open2_last_idx)
         };
         let mut add = |point| {
-            if !skip_intr_at_end(point) {
+            let (end1, end2) = (at_end1(point), at_end2(point));
+            if !end1 && !end2 {
                 self.result
                     .basic_intersects
                     .push(PlineBasicIntersect::new(i1, i2, point));
+            } else if self.keep_end_intersects {
+                // kept with the indexes of the segments expected to find it at their start
+                let next1 = if end1 {
+                    self.pline1.next_wrapping_index(i1)
+                } else {
+                    i1
+                };
+                let next2 = if end2 {
+                    self.pline2.next_wrapping_index(i2)
+                } else {
+                    i2
+                };
+                self.skipped_at_end.push((
+                    PlineBasicIntersect::new(next1, next2, point),
+                    end1,
+                    end2,
+                ));
             }
         };
 
@@ -665,6 +746,7 @@ where
         pline1,
         pline2,
         options.pos_equal_eps,
+        options.keep_end_intersects,
         |item: TwoPlinesIntersectFilterItem| Some(item.index()),
     );
     visit_intersects(pline1, pline2, &mut visitor, options);
@@ -693,7 +775,7 @@ where
         return PlineIntersectsCollection::new_empty();
     }
 
-    let mut visitor = FindIntersectsVisitor::new(pline1, pline2, pos_equal_eps, filter);
+    let mut visitor = FindIntersectsVisitor::new(pline1, pline2, pos_equal_eps, false, filter);
     visit_intersects(
         pline1,
         pline2,
@@ -702,6 +784,7 @@ where
             pline1_aabb_index: Some(pline1_aabb_index),
             pos_equal_eps,
             parallel_test: ParallelTest::PerpDot,
+            keep_end_intersects: false,
         },
     );
     visitor.finish()
@@ -1311,6 +1394,68 @@ mod find_intersects_tests {
     use crate::polyline::{PlineSourceMut, Polyline};
 
     use super::*;
+
+    #[test]
+    fn crossing_near_end_lost_unless_kept() {
+        // a closed polyline's right side crosses a line 1e-7 from its end (within epsilon), and
+        // the next side nearly parallels the line, meeting it 1e-3 beyond its start
+        let eps = 1e-6;
+        let mut pline1 = Polyline::new_closed();
+        pline1.add(0.0, 0.0, 0.0);
+        pline1.add(100.0, 0.0, 0.0);
+        pline1.add(100.0, 1.0, 0.0);
+        pline1.add(0.0, 1.0, 0.0);
+        let line_y = |x: f64| 0.99 + (0.01 - 1e-7) * x / 100.0;
+        let mut pline2 = Polyline::new();
+        pline2.add(-1000.0, line_y(-1000.0), 0.0);
+        pline2.add(1000.0, line_y(1000.0), 0.0);
+
+        let mut options = FindIntersectsOptions {
+            pos_equal_eps: eps,
+            ..Default::default()
+        };
+        // the crossing with the left side only
+        let intrs = find_intersects(&pline1, &pline2, &options);
+        assert_eq!(intrs.basic_intersects.len(), 1);
+        assert_eq!(intrs.basic_intersects[0].start_index1, 3);
+
+        options.keep_end_intersects = true;
+        let intrs = find_intersects(&pline1, &pline2, &options);
+        assert_eq!(intrs.basic_intersects.len(), 2);
+        assert_eq!(intrs.overlapping_intersects.len(), 0);
+        // kept as at the start of the top side
+        let kept = intrs
+            .basic_intersects
+            .iter()
+            .find(|intr| intr.start_index1 == 2)
+            .unwrap();
+        assert_eq!(kept.start_index2, 0);
+        assert_fuzzy_eq!(kept.point, Vector2::new(100.0, 1.0 - 1e-7));
+    }
+
+    #[test]
+    fn crossing_at_end_found_once_when_kept() {
+        // a crossing exactly at a vertex: found by the next segment at its start, so not kept
+        // again
+        let mut pline1 = Polyline::new_closed();
+        pline1.add(0.0, 0.0, 0.0);
+        pline1.add(2.0, 0.0, 0.0);
+        pline1.add(2.0, 2.0, 0.0);
+        pline1.add(0.0, 2.0, 0.0);
+        let mut pline2 = Polyline::new();
+        pline2.add(1.0, -1.0, 0.0);
+        pline2.add(3.0, 1.0, 0.0);
+        pline2.add(1.0, 3.0, 0.0);
+
+        let options = FindIntersectsOptions {
+            keep_end_intersects: true,
+            ..Default::default()
+        };
+        let original = find_intersects(&pline1, &pline2, &FindIntersectsOptions::default());
+        let kept = find_intersects(&pline1, &pline2, &options);
+        assert_eq!(kept.basic_intersects.len(), original.basic_intersects.len());
+        assert_eq!(kept.basic_intersects.len(), 2);
+    }
 
     #[test]
     fn open_polylines_end_touch_start() {

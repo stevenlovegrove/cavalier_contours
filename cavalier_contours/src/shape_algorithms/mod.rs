@@ -402,6 +402,7 @@ where
                     pline1_aabb_index: Some(spatial_idx1),
                     pos_equal_eps,
                     parallel_test: ParallelTest::PerpDot,
+                    keep_end_intersects: false,
                 };
 
                 let intersects = loop1

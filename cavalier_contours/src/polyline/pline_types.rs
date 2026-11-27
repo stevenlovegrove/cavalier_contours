@@ -316,6 +316,10 @@ where
     /// default, [`ParallelTest::PerpDot`], is the original test; [`ParallelTest::EndDistance`]
     /// compares distances with `pos_equal_eps`, so it holds at any scale.
     pub parallel_test: ParallelTest,
+    /// If true then, in finding the polylines' intersects, an intersect within `pos_equal_eps` of a
+    /// segment's end point that the next segment does not find at its start point is kept (see
+    /// [`FindIntersectsOptions::keep_end_intersects`]). False by default, the original behavior.
+    pub keep_end_intersects: bool,
 }
 
 impl<T> PlineBooleanOptions<'_, T>
@@ -330,6 +334,7 @@ where
             pos_equal_eps: T::from(1e-5).unwrap(),
             collapsed_area_eps: None,
             parallel_test: ParallelTest::PerpDot,
+            keep_end_intersects: false,
         }
     }
 }
@@ -414,6 +419,13 @@ where
     /// default, [`ParallelTest::PerpDot`], is the original test; [`ParallelTest::EndDistance`]
     /// compares distances with `pos_equal_eps`, so it holds at any scale.
     pub parallel_test: ParallelTest,
+    /// If true then an intersect within `pos_equal_eps` of a segment's end point that the next
+    /// segment does not find at its start point is kept, as at that start point. Intersects at a
+    /// segment's end are skipped because the next segment finds them at its start, but one near the
+    /// end and not on it may be further than `pos_equal_eps` from the next segment's extension
+    /// (where the next segment nearly parallels the other polyline's), and is otherwise lost. False
+    /// by default, the original behavior.
+    pub keep_end_intersects: bool,
 }
 
 impl<T> FindIntersectsOptions<'_, T>
@@ -427,6 +439,7 @@ where
             pline1_aabb_index: None,
             pos_equal_eps: T::from(1e-5).unwrap(),
             parallel_test: ParallelTest::PerpDot,
+            keep_end_intersects: false,
         }
     }
 }

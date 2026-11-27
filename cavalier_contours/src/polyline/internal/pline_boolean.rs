@@ -55,6 +55,7 @@ pub fn process_for_boolean<P, R, T>(
     pline1_aabb_index: &StaticAABB2DIndex<T>,
     pos_equal_eps: T,
     parallel_test: ParallelTest,
+    keep_end_intersects: bool,
 ) -> ProcessForBooleanResult<T>
 where
     P: PlineSource<Num = T> + ?Sized,
@@ -68,6 +69,7 @@ where
             pline1_aabb_index: Some(pline1_aabb_index),
             pos_equal_eps,
             parallel_test,
+            keep_end_intersects,
         },
     );
     let overlapping_slices = sort_and_join_overlapping_intersects(
@@ -839,6 +841,7 @@ where
         pline1_aabb_index,
         options.pos_equal_eps,
         options.parallel_test,
+        options.keep_end_intersects,
     );
 
     // helper functions (assuming no intersects between pline1 and pline2)

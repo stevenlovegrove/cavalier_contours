@@ -1622,6 +1622,7 @@ where
                 pline1_aabb_index: Some(&raw_offset_index),
                 pos_equal_eps,
                 parallel_test: ParallelTest::PerpDot,
+                keep_end_intersects: false,
             },
         )
     };

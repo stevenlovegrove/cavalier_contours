@@ -831,3 +831,63 @@ mod test_specific {
         }
     }
 }
+
+#[test]
+fn crossing_near_a_corner_kept_by_keep_end_intersects() {
+    // a rectangle 100 by 1 and a polyline whose edge crosses the rectangle's right side 1e-7 below
+    // its top right corner (within epsilon of the corner), at 1e-4 radians to the top side: the top
+    // side's extension meets that edge 1e-3 beyond the corner, more than epsilon, so the crossing
+    // is found only on the right side, at its end, where it is skipped
+    let eps = 1e-6;
+    let mut face = Polyline::new_closed();
+    face.add(0.0, 0.0, 0.0);
+    face.add(100.0, 0.0, 0.0);
+    face.add(100.0, 1.0, 0.0);
+    face.add(0.0, 1.0, 0.0);
+    let line_y = |x: f64| 0.99 + (0.01 - 1e-7) * x / 100.0;
+    let mut cutter = Polyline::new_closed();
+    cutter.add(-1000.0, line_y(-1000.0), 0.0);
+    cutter.add(1000.0, line_y(1000.0), 0.0);
+    cutter.add(1000.0, 1000.0, 0.0);
+    cutter.add(-1000.0, 1000.0, 0.0);
+    // the part of the face above the edge
+    let wedge = 100.0 * (0.01 + 1e-7) / 2.0;
+    let area = |r: &BooleanResult<Polyline>| -> f64 {
+        r.pos_plines.iter().map(|p| p.pline.area().abs()).sum()
+    };
+    // (where the crossing is taken within epsilon of the corner, as the corner, the area moves by
+    // no more than epsilon times the side's length)
+    let area_eps = 100.0 * eps;
+
+    let original = PlineBooleanOptions {
+        pos_equal_eps: eps,
+        ..Default::default()
+    };
+    // the crossing lost: the face less the cutter is the face whole
+    let lost = face.boolean_opt(&cutter, BooleanOp::Not, &original);
+    assert!((area(&lost) - 100.0).abs() < 1e-9);
+
+    let keep = PlineBooleanOptions {
+        pos_equal_eps: eps,
+        keep_end_intersects: true,
+        ..Default::default()
+    };
+    let test_set1 = ModifiedPlineSet::new(&face, true, true);
+    let test_set2 = ModifiedPlineSet::new(&cutter, true, true);
+    test_set1.accept_closure(&mut |face, state1| {
+        test_set2.accept_closure(&mut |cutter, state2| {
+            let not = face.boolean_opt(&cutter, BooleanOp::Not, &keep);
+            let and = face.boolean_opt(&cutter, BooleanOp::And, &keep);
+            assert!(
+                (area(&not) - (100.0 - wedge)).abs() < area_eps,
+                "not {} state1: {state1:?} state2: {state2:?}",
+                area(&not)
+            );
+            assert!(
+                (area(&and) - wedge).abs() < area_eps,
+                "and {} state1: {state1:?} state2: {state2:?}",
+                area(&and)
+            );
+        });
+    });
+}
