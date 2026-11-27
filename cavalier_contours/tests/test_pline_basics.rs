@@ -1368,3 +1368,47 @@ fn create_from_remove_repeat() {
 
     assert!(result.fuzzy_eq(&pline));
 }
+
+/// Counts of (basic, overlapping) self intersects found
+fn self_intersect_counts(
+    pline: &Polyline<f64>,
+    options: &cavalier_contours::polyline::PlineSelfIntersectOptions<f64>,
+) -> (usize, usize) {
+    let mut counts = (0, 0);
+    pline.visit_self_intersects_opt(
+        &mut |intr: cavalier_contours::polyline::PlineIntersect<f64>| {
+            match intr {
+                cavalier_contours::polyline::PlineIntersect::Basic(_) => counts.0 += 1,
+                cavalier_contours::polyline::PlineIntersect::Overlapping(_) => counts.1 += 1,
+            }
+            cavalier_contours::core::Control::<()>::Continue
+        },
+        options,
+    );
+    counts
+}
+
+#[test]
+fn short_chords_nearly_in_line_by_end_distance() {
+    // chords of a screw thread's flank, about 0.014 long, each turning from the last by about
+    // 0.003 radians: it does not cross itself
+    let mut pline = Polyline::new();
+    pline.add(-11.005660774726527, 1.7434150459266204, 0.0);
+    pline.add(-11.005722295428992, 1.7295188889925501, 0.0);
+    pline.add(-11.005738993833086, 1.7156401631756122, 0.0);
+    pline.add(-11.005711005634794, 1.7017780027182678, 0.0);
+
+    let perp_dot = cavalier_contours::polyline::PlineSelfIntersectOptions {
+        pos_equal_eps: 1e-6,
+        ..Default::default()
+    };
+    // the perp dot product of two of its chords' directions is within epsilon: taken as overlapping
+    assert_eq!(self_intersect_counts(&pline, &perp_dot), (0, 1));
+
+    let end_distance = cavalier_contours::polyline::PlineSelfIntersectOptions {
+        pos_equal_eps: 1e-6,
+        parallel_test: cavalier_contours::core::math::ParallelTest::EndDistance,
+        ..Default::default()
+    };
+    assert_eq!(self_intersect_counts(&pline, &end_distance), (0, 0));
+}

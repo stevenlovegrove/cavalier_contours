@@ -4,7 +4,7 @@ use static_aabb2d_index::{StaticAABB2DIndex, StaticAABB2DIndexBuilder};
 
 use crate::{
     core::{
-        math::{Vector2, dist_squared},
+        math::{ParallelTest, Vector2, dist_squared},
         traits::Real,
     },
     polyline::{
@@ -401,6 +401,7 @@ where
                 let intrs_opts = FindIntersectsOptions {
                     pline1_aabb_index: Some(spatial_idx1),
                     pos_equal_eps,
+                    parallel_test: ParallelTest::PerpDot,
                 };
 
                 let intersects = loop1

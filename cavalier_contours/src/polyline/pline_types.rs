@@ -3,7 +3,7 @@
 use super::{PlineVertex, PlineView, PlineViewData};
 use crate::{
     core::{
-        math::Vector2,
+        math::{ParallelTest, Vector2},
         traits::{ControlFlow, Real},
     },
     polyline::{
@@ -142,6 +142,10 @@ where
     pub pline1_aabb_index: Option<&'a StaticAABB2DIndex<T>>,
     /// Fuzzy comparison epsilon used for determining if two positions are equal.
     pub pos_equal_eps: T,
+    /// How two line segments are judged parallel (and collinear) when intersecting them. The
+    /// default, [`ParallelTest::PerpDot`], is the original test; [`ParallelTest::EndDistance`]
+    /// compares distances with `pos_equal_eps`, so it holds at any scale.
+    pub parallel_test: ParallelTest,
 }
 
 impl<T> PlineContainsOptions<'_, T>
@@ -154,6 +158,7 @@ where
         Self {
             pline1_aabb_index: None,
             pos_equal_eps: T::from(1e-5).unwrap(),
+            parallel_test: ParallelTest::PerpDot,
         }
     }
 }
@@ -307,6 +312,10 @@ where
     /// included in the result. This is useful to avoid inconsistent results due to floating point
     /// thresholding, or if you just don't want ever want collapsed polylines in the result.
     pub collapsed_area_eps: Option<T>,
+    /// How two line segments are judged parallel (and collinear) when intersecting them. The
+    /// default, [`ParallelTest::PerpDot`], is the original test; [`ParallelTest::EndDistance`]
+    /// compares distances with `pos_equal_eps`, so it holds at any scale.
+    pub parallel_test: ParallelTest,
 }
 
 impl<T> PlineBooleanOptions<'_, T>
@@ -320,6 +329,7 @@ where
             pline1_aabb_index: None,
             pos_equal_eps: T::from(1e-5).unwrap(),
             collapsed_area_eps: None,
+            parallel_test: ParallelTest::PerpDot,
         }
     }
 }
@@ -359,6 +369,10 @@ where
     /// Controls whether to include all (local + global), only local, or only global self
     /// intersects.
     pub include: SelfIntersectsInclude,
+    /// How two line segments are judged parallel (and collinear) when intersecting them. The
+    /// default, [`ParallelTest::PerpDot`], is the original test; [`ParallelTest::EndDistance`]
+    /// compares distances with `pos_equal_eps`, so it holds at any scale.
+    pub parallel_test: ParallelTest,
 }
 
 impl<T> PlineSelfIntersectOptions<'_, T>
@@ -372,6 +386,7 @@ where
             aabb_index: None,
             pos_equal_eps: T::from(1e-5).unwrap(),
             include: SelfIntersectsInclude::All,
+            parallel_test: ParallelTest::PerpDot,
         }
     }
 }
@@ -395,6 +410,10 @@ where
     pub pline1_aabb_index: Option<&'a StaticAABB2DIndex<T>>,
     /// Fuzzy comparison epsilon used for determining if two positions are equal.
     pub pos_equal_eps: T,
+    /// How two line segments are judged parallel (and collinear) when intersecting them. The
+    /// default, [`ParallelTest::PerpDot`], is the original test; [`ParallelTest::EndDistance`]
+    /// compares distances with `pos_equal_eps`, so it holds at any scale.
+    pub parallel_test: ParallelTest,
 }
 
 impl<T> FindIntersectsOptions<'_, T>
@@ -407,6 +426,7 @@ where
         Self {
             pline1_aabb_index: None,
             pos_equal_eps: T::from(1e-5).unwrap(),
+            parallel_test: ParallelTest::PerpDot,
         }
     }
 }

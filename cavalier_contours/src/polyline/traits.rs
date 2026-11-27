@@ -1388,7 +1388,12 @@ pub trait PlineSource {
 
         if options.include == SelfIntersectsInclude::Local {
             // local intersects only
-            return visit_local_self_intersects(self, visitor, options.pos_equal_eps);
+            return visit_local_self_intersects(
+                self,
+                visitor,
+                options.pos_equal_eps,
+                options.parallel_test,
+            );
         }
 
         let constructed_index;
@@ -1401,17 +1406,30 @@ pub trait PlineSource {
 
         if options.include == SelfIntersectsInclude::Global {
             // global intersects only
-            return visit_global_self_intersects(self, index, visitor, options.pos_equal_eps);
+            return visit_global_self_intersects(
+                self,
+                index,
+                visitor,
+                options.pos_equal_eps,
+                options.parallel_test,
+            );
         }
 
         // else all intersects
         try_cf!(visit_local_self_intersects(
             self,
             visitor,
-            options.pos_equal_eps
+            options.pos_equal_eps,
+            options.parallel_test
         ));
 
-        visit_global_self_intersects(self, index, visitor, options.pos_equal_eps)
+        visit_global_self_intersects(
+            self,
+            index,
+            visitor,
+            options.pos_equal_eps,
+            options.parallel_test,
+        )
     }
 
     /// Visit all intersects between two polylines using default options.

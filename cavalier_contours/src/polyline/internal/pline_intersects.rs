@@ -6,14 +6,14 @@
 use crate::{
     core::{
         Control,
-        math::{Vector2, dist_squared},
+        math::{ParallelTest, Vector2, dist_squared},
         traits::{ControlFlow, Real},
     },
     polyline::{
         FindIntersectsOptions, PlineBasicIntersect, PlineIntersect, PlineIntersectFilterItem,
         PlineIntersectVisitContext, PlineIntersectVisitor, PlineIntersectsCollection,
         PlineOverlappingIntersect, PlineSegIntr, PlineSource, PlineView, PlineViewData,
-        TwoPlinesIntersectFilterItem, TwoPlinesIntersectVisitor, pline_seg_intr,
+        TwoPlinesIntersectFilterItem, TwoPlinesIntersectVisitor, pline_seg_intr_opt,
         seg_fast_approx_bounding_box, seg_split_at_point, seg_tangent_vector,
     },
 };
@@ -24,7 +24,12 @@ use static_aabb2d_index::StaticAABB2DIndex;
 /// two polyline segments that share a vertex.
 ///
 /// The visitor filters each segment before the detailed intersection test.
-pub fn visit_local_self_intersects<P, T, C, V>(polyline: &P, visitor: &mut V, pos_equal_eps: T) -> C
+pub fn visit_local_self_intersects<P, T, C, V>(
+    polyline: &P,
+    visitor: &mut V,
+    pos_equal_eps: T,
+    parallel_test: ParallelTest,
+) -> C
 where
     P: PlineSource<Num = T> + ?Sized,
     T: Real,
@@ -88,7 +93,7 @@ where
                     PlineOverlappingIntersect::new(i, j, v1.pos(), v2.pos())
                 )));
             } else {
-                match pline_seg_intr(v1, v2, v2, v3, pos_equal_eps) {
+                match pline_seg_intr_opt(v1, v2, v2, v3, pos_equal_eps, parallel_test) {
                     PlineSegIntr::NoIntersect => {}
                     PlineSegIntr::TangentIntersect { point }
                     | PlineSegIntr::OneIntersect { point } => {
@@ -155,6 +160,7 @@ pub fn visit_global_self_intersects<P, T, C, V>(
     aabb_index: &StaticAABB2DIndex<T>,
     visitor: &mut V,
     pos_equal_eps: T,
+    parallel_test: ParallelTest,
 ) -> C
 where
     P: PlineSource<Num = T> + ?Sized,
@@ -211,7 +217,7 @@ where
                     && u2.pos().fuzzy_eq_eps(intr, pos_equal_eps)
             };
 
-            match pline_seg_intr(v1, v2, u1, u2, pos_equal_eps) {
+            match pline_seg_intr_opt(v1, v2, u1, u2, pos_equal_eps, parallel_test) {
                 PlineSegIntr::NoIntersect => {}
                 PlineSegIntr::TangentIntersect { point } | PlineSegIntr::OneIntersect { point } => {
                     if !skip_intr_at_end(point) {
@@ -333,8 +339,14 @@ where
         filter: |item: PlineIntersectFilterItem| Some(item.index()),
     };
 
-    visit_local_self_intersects(polyline, &mut visitor, pos_equal_eps);
-    visit_global_self_intersects(polyline, aabb_index, &mut visitor, pos_equal_eps);
+    visit_local_self_intersects(polyline, &mut visitor, pos_equal_eps, ParallelTest::PerpDot);
+    visit_global_self_intersects(
+        polyline,
+        aabb_index,
+        &mut visitor,
+        pos_equal_eps,
+        ParallelTest::PerpDot,
+    );
 
     visitor.intrs
 }
@@ -362,8 +374,14 @@ where
         filter,
     };
 
-    visit_local_self_intersects(polyline, &mut visitor, pos_equal_eps);
-    visit_global_self_intersects(polyline, aabb_index, &mut visitor, pos_equal_eps);
+    visit_local_self_intersects(polyline, &mut visitor, pos_equal_eps, ParallelTest::PerpDot);
+    visit_global_self_intersects(
+        polyline,
+        aabb_index,
+        &mut visitor,
+        pos_equal_eps,
+        ParallelTest::PerpDot,
+    );
 
     visitor.intrs
 }
@@ -426,12 +444,13 @@ pub fn visit_intersects<P, O, T, C, V>(
 
             if visitor
                 .visit(
-                    pline_seg_intr(
+                    pline_seg_intr_opt(
                         pline1_context.v1,
                         pline1_context.v2,
                         pline2_context.v1,
                         pline2_context.v2,
                         options.pos_equal_eps,
+                        options.parallel_test,
                     ),
                     &pline1_context,
                     &pline2_context,
@@ -682,6 +701,7 @@ where
         &FindIntersectsOptions {
             pline1_aabb_index: Some(pline1_aabb_index),
             pos_equal_eps,
+            parallel_test: ParallelTest::PerpDot,
         },
     );
     visitor.finish()
@@ -1061,7 +1081,7 @@ mod local_self_intersect_tests {
             }
         };
 
-        visit_local_self_intersects(polyline, &mut visitor, pos_equal_eps);
+        visit_local_self_intersects(polyline, &mut visitor, pos_equal_eps, ParallelTest::PerpDot);
 
         PlineIntersectsCollection::new(intrs, overlapping_intrs)
     }
@@ -1122,7 +1142,7 @@ mod local_self_intersect_tests {
             },
         };
 
-        visit_local_self_intersects(&pline, &mut visitor, 1e-5);
+        visit_local_self_intersects(&pline, &mut visitor, 1e-5, ParallelTest::PerpDot);
 
         assert!(visitor.intrs.is_empty());
     }
@@ -1181,7 +1201,13 @@ mod global_self_intersect_tests {
             }
         };
 
-        visit_global_self_intersects(polyline, aabb_index, &mut visitor, T::from(1e-5).unwrap());
+        visit_global_self_intersects(
+            polyline,
+            aabb_index,
+            &mut visitor,
+            T::from(1e-5).unwrap(),
+            ParallelTest::PerpDot,
+        );
 
         PlineIntersectsCollection::new(intrs, overlapping_intrs)
     }
@@ -1274,7 +1300,7 @@ mod global_self_intersect_tests {
             },
         };
 
-        visit_global_self_intersects(&pline, &index, &mut visitor, 1e-5);
+        visit_global_self_intersects(&pline, &index, &mut visitor, 1e-5, ParallelTest::PerpDot);
 
         assert!(visitor.intrs.is_empty());
     }

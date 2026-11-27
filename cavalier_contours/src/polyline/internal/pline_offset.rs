@@ -29,8 +29,8 @@ use crate::{
     core::{
         Control,
         math::{
-            CircleCircleIntr, LineCircleIntr, Vector2, circle_circle_intr, line_circle_intr,
-            min_max, point_from_parametric, point_within_arc_sweep,
+            CircleCircleIntr, LineCircleIntr, ParallelTest, Vector2, circle_circle_intr,
+            line_circle_intr, min_max, point_from_parametric, point_within_arc_sweep,
         },
         traits::Real,
     },
@@ -1011,8 +1011,19 @@ fn collect_self_intersection_topology<P, T, F>(
         filter,
         pos_equal_eps,
     };
-    visit_local_self_intersects(raw_offset, &mut visitor, pos_equal_eps);
-    visit_global_self_intersects(raw_offset, raw_offset_index, &mut visitor, pos_equal_eps);
+    visit_local_self_intersects(
+        raw_offset,
+        &mut visitor,
+        pos_equal_eps,
+        ParallelTest::PerpDot,
+    );
+    visit_global_self_intersects(
+        raw_offset,
+        raw_offset_index,
+        &mut visitor,
+        pos_equal_eps,
+        ParallelTest::PerpDot,
+    );
 }
 
 /// Assigns a contact at a shared raw vertex to the outgoing segment when possible.
@@ -1610,6 +1621,7 @@ where
             &FindIntersectsOptions {
                 pline1_aabb_index: Some(&raw_offset_index),
                 pos_equal_eps,
+                parallel_test: ParallelTest::PerpDot,
             },
         )
     };

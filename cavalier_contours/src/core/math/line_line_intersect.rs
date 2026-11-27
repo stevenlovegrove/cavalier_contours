@@ -87,6 +87,8 @@ where
 ///```
 /// Line segments are defined by `v1->v2` and `u1->u2`.
 /// Handles the cases where the lines may be parallel, collinear, or single points.
+///
+/// Segments are judged parallel by [`ParallelTest::PerpDot`], see [`line_line_intr_opt`].
 #[must_use]
 pub fn line_line_intr<T>(
     v1: Vector2<T>,
@@ -98,12 +100,52 @@ pub fn line_line_intr<T>(
 where
     T: Real,
 {
+    line_line_intr_opt(v1, v2, u1, u2, epsilon, ParallelTest::PerpDot)
+}
+
+/// How two line segments are judged parallel (and collinear) when finding their intersect.
+#[derive(Debug, Copy, Clone, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum ParallelTest {
+    /// Parallel where the perpendicular dot product of the segments' directions is within
+    /// `epsilon`, and collinear where that of each direction with the vector between their starts
+    /// is too. These products are lengths squared compared against a length, so whether segments
+    /// are parallel depends on their lengths: segments much shorter than unit length are parallel
+    /// at large angles (two segments 0.014 long turning by 0.003 radians are parallel at an
+    /// `epsilon` of 1e-6), and much longer ones not at small angles. This is the original test.
+    #[default]
+    PerpDot,
+    /// Collinear where both ends of the shorter segment are within `epsilon` of the longer's line
+    /// (distances compared against a distance, so the same at any scale); otherwise their
+    /// intersect is found as for segments that are not parallel (an intersect beyond either is a
+    /// [`LineLineIntr::FalseIntersect`]), and exactly parallel segments that are not collinear do
+    /// not intersect.
+    EndDistance,
+}
+
+/// Same as [`line_line_intr`] but judging the segments parallel by `parallel_test`.
+#[must_use]
+pub fn line_line_intr_opt<T>(
+    v1: Vector2<T>,
+    v2: Vector2<T>,
+    u1: Vector2<T>,
+    u2: Vector2<T>,
+    epsilon: T,
+    parallel_test: ParallelTest,
+) -> LineLineIntr<T>
+where
+    T: Real,
+{
     // This implementation works by processing the segments in parametric equation form and using
     // perpendicular products
     // http://geomalgorithms.com/a05-_intersect-1.html
     // http://mathworld.wolfram.com/PerpDotProduct.html
 
     use LineLineIntr::{FalseIntersect, NoIntersect, Overlapping, TrueIntersect};
+
+    if parallel_test == ParallelTest::EndDistance {
+        return line_line_intr_by_end_distance(v1, v2, u1, u2, epsilon);
+    }
 
     let v = v2 - v1;
     let u = u2 - u1;
@@ -211,6 +253,125 @@ where
         // determine if seg1_t is 0.0 or 1.0
         let seg1_t = if v1.fuzzy_eq_eps(u1, eps) || v1.fuzzy_eq_eps(u2, eps) {
             // v1 touches which is start of seg1
+            T::zero()
+        } else {
+            T::one()
+        };
+
+        return TrueIntersect {
+            seg1_t,
+            seg2_t: seg2_t0,
+        };
+    }
+
+    Overlapping { seg2_t0, seg2_t1 }
+}
+
+/// [`line_line_intr_opt`] with [`ParallelTest::EndDistance`].
+fn line_line_intr_by_end_distance<T>(
+    v1: Vector2<T>,
+    v2: Vector2<T>,
+    u1: Vector2<T>,
+    u2: Vector2<T>,
+    eps: T,
+) -> LineLineIntr<T>
+where
+    T: Real,
+{
+    use LineLineIntr::{FalseIntersect, NoIntersect, Overlapping, TrueIntersect};
+
+    let v = v2 - v1;
+    let u = u2 - u1;
+    let w = v1 - u1;
+    let v_is_point = v1.fuzzy_eq_eps(v2, eps);
+    let u_is_point = u1.fuzzy_eq_eps(u2, eps);
+
+    if v_is_point && u_is_point {
+        if v1.fuzzy_eq_eps(u1, eps) {
+            return TrueIntersect {
+                seg1_t: T::zero(),
+                seg2_t: T::zero(),
+            };
+        }
+        return NoIntersect;
+    }
+
+    let seg1_length = v.length();
+    let seg2_length = u.length();
+
+    if v_is_point || u_is_point {
+        // a point and a segment: intersect where the point is within epsilon of the segment
+        let (p0, p1, point, length) = if v_is_point {
+            (u1, u2, v1, seg2_length)
+        } else {
+            (v1, v2, u1, seg1_length)
+        };
+        let d = p1 - p0;
+        if (d.perp_dot(point - p0) / length).abs() > eps {
+            return NoIntersect;
+        }
+        let t = d.dot(point - p0) / (length * length);
+        if !(t * length).fuzzy_in_range_eps(T::zero(), length, eps) {
+            return NoIntersect;
+        }
+        return if v_is_point {
+            TrueIntersect {
+                seg1_t: T::zero(),
+                seg2_t: t,
+            }
+        } else {
+            TrueIntersect {
+                seg1_t: t,
+                seg2_t: T::zero(),
+            }
+        };
+    }
+
+    // collinear where the shorter segment's ends are both within epsilon of the longer's line
+    let collinear = if seg1_length >= seg2_length {
+        (v.perp_dot(u1 - v1) / seg1_length).abs() <= eps
+            && (v.perp_dot(u2 - v1) / seg1_length).abs() <= eps
+    } else {
+        (u.perp_dot(v1 - u1) / seg2_length).abs() <= eps
+            && (u.perp_dot(v2 - u1) / seg2_length).abs() <= eps
+    };
+
+    if !collinear {
+        let v_pdot_u = v.perp_dot(u);
+        if v_pdot_u == T::zero() {
+            // exactly parallel and apart
+            return NoIntersect;
+        }
+        let seg1_t = u.perp_dot(w) / v_pdot_u;
+        let seg2_t = v.perp_dot(w) / v_pdot_u;
+        if !(seg1_t * seg1_length).fuzzy_in_range_eps(T::zero(), seg1_length, eps)
+            || !(seg2_t * seg2_length).fuzzy_in_range_eps(T::zero(), seg2_length, eps)
+        {
+            return FalseIntersect { seg1_t, seg2_t };
+        }
+        return TrueIntersect { seg1_t, seg2_t };
+    }
+
+    // collinear: where the first segment's ends project onto the second
+    let u_length_squared = seg2_length * seg2_length;
+    let mut seg2_t0 = u.dot(v1 - u1) / u_length_squared;
+    let mut seg2_t1 = u.dot(v2 - u1) / u_length_squared;
+    if seg2_t0 > seg2_t1 {
+        std::mem::swap(&mut seg2_t0, &mut seg2_t1);
+    }
+
+    if !(seg2_t0 * seg2_length).fuzzy_lt_eps(seg2_length, eps)
+        || !(seg2_t1 * seg2_length).fuzzy_gt_eps(T::zero(), eps)
+    {
+        return NoIntersect;
+    }
+
+    seg2_t0 = num_traits::real::Real::max(seg2_t0, T::zero());
+    seg2_t1 = num_traits::real::Real::min(seg2_t1, T::one());
+
+    if ((seg2_t1 - seg2_t0) * seg2_length).fuzzy_eq_zero_eps(eps) {
+        // intersect is a single point (segments line up end to end)
+        let seg1_t = if v1.fuzzy_eq_eps(u1, eps) || v1.fuzzy_eq_eps(u2, eps) {
             T::zero()
         } else {
             T::one()

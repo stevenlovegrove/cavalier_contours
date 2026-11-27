@@ -1,5 +1,5 @@
 use cavalier_contours::core::{
-    math::{LineLineIntr::*, Vector2, line_line_intr},
+    math::{LineLineIntr::*, ParallelTest, Vector2, line_line_intr, line_line_intr_opt},
     traits::FuzzyEq,
 };
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_3, FRAC_PI_4, FRAC_PI_6, FRAC_PI_8};
@@ -397,6 +397,84 @@ fn entirely_overlapping_opposing_direction() {
                 seg2_t0: 0.0,
                 seg2_t1: 1.0
             }
+        );
+    }
+}
+
+#[test]
+fn end_distance_short_segments_at_small_angle() {
+    // two segments 0.014 long crossing at their middles at 0.003 radians: their ends are 2.1e-5
+    // from each other's line, far more than epsilon, but the perp dot products of their directions
+    // (1.96e-4 * sin(0.003)) are within it
+    let eps = 1e-6;
+    let (c, s) = (0.003_f64.cos(), 0.003_f64.sin());
+    let v1 = Vector2::new(-0.007, 0.0);
+    let v2 = Vector2::new(0.007, 0.0);
+    let u1 = Vector2::new(-0.007 * c, -0.007 * s);
+    let u2 = Vector2::new(0.007 * c, 0.007 * s);
+    assert!(matches!(
+        line_line_intr(v1, v2, u1, u2, eps),
+        Overlapping { .. }
+    ));
+    let result = line_line_intr_opt(v1, v2, u1, u2, eps, ParallelTest::EndDistance);
+    assert_case_eq!(
+        result,
+        TrueIntersect {
+            seg1_t: 0.5,
+            seg2_t: 0.5
+        }
+    );
+}
+
+#[test]
+fn end_distance_long_segments_nearly_collinear() {
+    // two segments 14000 long crossing at their middles at 1e-12 radians: their ends are 7e-9
+    // from each other's line, within epsilon, but the perp dot product of their directions
+    // (1.96e8 * 1e-12) is not
+    let eps = 1e-5;
+    let (c, s) = (1e-12_f64.cos(), 1e-12_f64.sin());
+    let v1 = Vector2::new(-7000.0, 0.0);
+    let v2 = Vector2::new(7000.0, 0.0);
+    let u1 = Vector2::new(-7000.0 * c, -7000.0 * s);
+    let u2 = Vector2::new(7000.0 * c, 7000.0 * s);
+    assert!(matches!(
+        line_line_intr(v1, v2, u1, u2, eps),
+        TrueIntersect { .. }
+    ));
+    let result = line_line_intr_opt(v1, v2, u1, u2, eps, ParallelTest::EndDistance);
+    assert_case_eq!(
+        result,
+        Overlapping {
+            seg2_t0: 0.0,
+            seg2_t1: 1.0
+        }
+    );
+}
+
+#[test]
+fn end_distance_agrees_at_unit_scale() {
+    // where segments are about unit length both tests give the same results
+    let eps = 1e-5;
+    let cases = [
+        // crossing
+        ((-1.0, -1.0), (1.0, 1.0), (-1.0, 1.0), (1.0, -1.0)),
+        // parallel and apart
+        ((0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)),
+        // collinear, overlapping by half
+        ((0.0, 0.0), (1.0, 0.0), (0.5, 0.0), (1.5, 0.0)),
+        // collinear, end to end
+        ((0.0, 0.0), (1.0, 0.0), (1.0, 0.0), (2.0, 0.0)),
+        // crossing beyond the second segment
+        ((0.0, 0.0), (1.0, 1.0), (0.0, 2.0), (0.5, 1.5)),
+        // a point on a segment
+        ((0.5, 0.0), (0.5, 0.0), (0.0, 0.0), (1.0, 0.0)),
+    ];
+    for (v1, v2, u1, u2) in cases {
+        let (v1, v2) = (Vector2::new(v1.0, v1.1), Vector2::new(v2.0, v2.1));
+        let (u1, u2) = (Vector2::new(u1.0, u1.1), Vector2::new(u2.0, u2.1));
+        assert_case_eq!(
+            line_line_intr_opt(v1, v2, u1, u2, eps, ParallelTest::EndDistance),
+            line_line_intr(v1, v2, u1, u2, eps)
         );
     }
 }

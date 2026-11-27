@@ -57,6 +57,7 @@ where
         &FindIntersectsOptions {
             pline1_aabb_index: Some(pline1_aabb_index),
             pos_equal_eps,
+            parallel_test: options.parallel_test,
         },
     ) {
         PlineContainsResult::Intersected

@@ -3,8 +3,8 @@ use super::pline_seg::seg_arc_radius_and_center;
 use crate::core::{
     math::Vector2,
     math::{
-        CircleCircleIntr, LineCircleIntr, LineLineIntr, circle_circle_intr, dist_squared,
-        line_circle_intr, line_line_intr, point_from_parametric,
+        CircleCircleIntr, LineCircleIntr, LineLineIntr, ParallelTest, circle_circle_intr,
+        dist_squared, line_circle_intr, line_line_intr_opt, point_from_parametric,
     },
     traits::Real,
 };
@@ -167,7 +167,8 @@ where
 /// Finds the intersects between two polyline segments.
 ///
 /// Segments are defined by `v1->v2` and `u1->u2`. `pos_equal_eps` is used for fuzzy float
-/// comparisons.
+/// comparisons. Line segments are judged parallel by [`ParallelTest::PerpDot`], see
+/// [`pline_seg_intr_opt`].
 #[must_use]
 pub fn pline_seg_intr<T>(
     v1: PlineVertex<T>,
@@ -179,6 +180,23 @@ pub fn pline_seg_intr<T>(
 where
     T: Real,
 {
+    pline_seg_intr_opt(v1, v2, u1, u2, pos_equal_eps, ParallelTest::PerpDot)
+}
+
+/// Same as [`pline_seg_intr`] but judging two line segments parallel by `parallel_test` (see
+/// [`ParallelTest`]).
+#[must_use]
+pub fn pline_seg_intr_opt<T>(
+    v1: PlineVertex<T>,
+    v2: PlineVertex<T>,
+    u1: PlineVertex<T>,
+    u2: PlineVertex<T>,
+    pos_equal_eps: T,
+    parallel_test: ParallelTest,
+) -> PlineSegIntr<T>
+where
+    T: Real,
+{
     use PlineSegIntr::{
         NoIntersect, OneIntersect, OverlappingArcs, TangentIntersect, TwoIntersects,
     };
@@ -186,7 +204,14 @@ where
     let u_is_line = u1.bulge_is_zero();
 
     if v_is_line && u_is_line {
-        let intr_result = line_line_intr(v1.pos(), v2.pos(), u1.pos(), u2.pos(), pos_equal_eps);
+        let intr_result = line_line_intr_opt(
+            v1.pos(),
+            v2.pos(),
+            u1.pos(),
+            u2.pos(),
+            pos_equal_eps,
+            parallel_test,
+        );
         match intr_result {
             LineLineIntr::NoIntersect | LineLineIntr::FalseIntersect { .. } => {
                 return NoIntersect;

@@ -4,7 +4,7 @@
 //! inspect intermediate algorithm results.
 
 use crate::{
-    core::math::dist_squared,
+    core::math::{ParallelTest, dist_squared},
     polyline::{
         BooleanOp, BooleanPlineSlice, BooleanResult, BooleanResultInfo, BooleanResultPline,
         FindIntersectsOptions, PlineBasicIntersect, PlineBooleanOptions, PlineCreation,
@@ -54,6 +54,7 @@ pub fn process_for_boolean<P, R, T>(
     pline2: &R,
     pline1_aabb_index: &StaticAABB2DIndex<T>,
     pos_equal_eps: T,
+    parallel_test: ParallelTest,
 ) -> ProcessForBooleanResult<T>
 where
     P: PlineSource<Num = T> + ?Sized,
@@ -66,6 +67,7 @@ where
         &FindIntersectsOptions {
             pline1_aabb_index: Some(pline1_aabb_index),
             pos_equal_eps,
+            parallel_test,
         },
     );
     let overlapping_slices = sort_and_join_overlapping_intersects(
@@ -831,8 +833,13 @@ where
         &constructed_index
     };
 
-    let boolean_info =
-        process_for_boolean(pline1, pline2, pline1_aabb_index, options.pos_equal_eps);
+    let boolean_info = process_for_boolean(
+        pline1,
+        pline2,
+        pline1_aabb_index,
+        options.pos_equal_eps,
+        options.parallel_test,
+    );
 
     // helper functions (assuming no intersects between pline1 and pline2)
     let is_pline1_in_pline2 = || pline2.winding_number(pline1.at(0).pos()) != 0;
