@@ -216,7 +216,12 @@ fn from_slice_points_near_vertex_with_small_eps() {
     // default validation epsilon (1e-5) of it: valid view data at this `pos_equal_eps`, so the
     // debug validation must use it too.
     let pos_equal_eps = 1e-9;
-    let pline = pline_closed![(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 1.0, 0.0), (0.0, 1.0, 0.0)];
+    let pline = pline_closed![
+        (0.0, 0.0, 0.0),
+        (1.0, 0.0, 0.0),
+        (1.0, 1.0, 0.0),
+        (0.0, 1.0, 0.0)
+    ];
 
     let slice = PlineViewData::from_slice_points(
         &pline,
