@@ -1,5 +1,6 @@
 mod test_utils;
 
+use cavalier_contours::core::math::ParallelTest;
 use cavalier_contours::polyline::{
     BooleanOp, BooleanPlineSlice, BooleanResult, BooleanResultInfo, BooleanResultPline,
     PlineBooleanOptions, PlineCreation, PlineSource, PlineSourceMut, Polyline,
@@ -890,4 +891,68 @@ fn crossing_near_a_corner_kept_by_keep_end_intersects() {
             );
         });
     });
+}
+
+#[test]
+fn edge_along_a_long_edge_sharing_a_corner_by_end_distance() {
+    // a polygon (a truss web's face) and a large one whose edge, 1e7 long, runs along one of the
+    // polygon's edges (45 long) within 1e-9 and ends at the polygon's corner, 7e-10 from it: the
+    // perp dot product of the two edges' directions is far more than epsilon (45 * 1e7 * their
+    // small angle), so with the original test they cross rather than overlap, and either the
+    // difference or the intersection is wrong at one epsilon and the other at another
+    let poly = |pts: &[(f64, f64)]| {
+        let mut p = Polyline::new_closed();
+        for &(x, y) in pts {
+            p.add(x, y, 0.0);
+        }
+        p
+    };
+    let web = poly(&[
+        (-294.68322118837386, 974.1937408503143),
+        (-321.93567903741086, 810.6789937577844),
+        (-16.824183332522352, 42.36564289980685),
+        (21.182821449823678, 42.36564289964735),
+        (53.31145423869248, 106.62290847738437),
+        (-298.22693351498856, 991.8456563986263),
+        (-339.5386420824011, 975.4400099562574),
+    ]);
+    let half = poly(&[
+        (-294.68322118907236, 974.1937408503145),
+        (-1100543.4562777542, 10000000.0),
+        (-10000000.0, 10000000.0),
+        (-10000000.0, 278807.36432414874),
+    ]);
+    let area = |r: &BooleanResult<Polyline>| -> f64 {
+        r.pos_plines.iter().map(|p| p.pline.area().abs()).sum()
+    };
+    let web_area = web.area().abs();
+    // the web less the large polygon (the web's area is 80167.7)
+    let not_area = 79764.35933;
+    for eps in [1e-6, 1e-8] {
+        let options = PlineBooleanOptions {
+            pos_equal_eps: eps,
+            parallel_test: ParallelTest::EndDistance,
+            ..Default::default()
+        };
+        let not = web.boolean_opt(&half, BooleanOp::Not, &options);
+        let and = web.boolean_opt(&half, BooleanOp::And, &options);
+        assert!(
+            (area(&not) - not_area).abs() < 1e-4,
+            "{eps:e}: {}",
+            area(&not)
+        );
+        assert!(
+            (area(&not) + area(&and) - web_area).abs() < 1e-6,
+            "{eps:e}: {} {}",
+            area(&not),
+            area(&and)
+        );
+    }
+    // with the original test the intersection is lost at 1e-6
+    let original = PlineBooleanOptions {
+        pos_equal_eps: 1e-6,
+        ..Default::default()
+    };
+    let and = web.boolean_opt(&half, BooleanOp::And, &original);
+    assert!(area(&and) < 1e-6);
 }
