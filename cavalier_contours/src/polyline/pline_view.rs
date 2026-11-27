@@ -172,8 +172,11 @@ where
     where
         P: PlineSource<Num = T> + ?Sized,
     {
+        // The view data was checked at construction with the epsilon it was constructed with
+        // (whether its end point is on top of its final offset vertex depends on it), which is not
+        // kept: here only what holds whatever it was.
         debug_assert_eq!(
-            self.validate_for_source(source),
+            self.validate_for_source_eps(source, T::zero()),
             ViewDataValidation::IsValid
         );
 
@@ -288,7 +291,7 @@ where
         };
 
         debug_assert_eq!(
-            view_data.validate_for_source(source),
+            view_data.validate_for_source_eps(source, pos_equal_eps),
             ViewDataValidation::IsValid
         );
 
@@ -351,7 +354,7 @@ where
         };
 
         debug_assert_eq!(
-            view_data.validate_for_source(source),
+            view_data.validate_for_source_eps(source, pos_equal_eps),
             ViewDataValidation::IsValid
         );
 
@@ -479,7 +482,7 @@ where
         };
 
         debug_assert_eq!(
-            view_data.validate_for_source(source),
+            view_data.validate_for_source_eps(source, pos_equal_eps),
             ViewDataValidation::IsValid
         );
 
@@ -622,6 +625,19 @@ where
     where
         P: PlineSource<Num = T> + ?Sized,
     {
+        self.validate_for_source_eps(source, T::from(Self::VALIDATION_EPS).unwrap())
+    }
+
+    /// Same as [`PlineViewData::validate_for_source`] but checks that the end point is not on top
+    /// of the final offset vertex using `pos_equal_eps`, the epsilon the view data was constructed
+    /// with (the constructors only rule out an end point within `pos_equal_eps` of that vertex, so
+    /// a smaller `pos_equal_eps` than [`PlineViewData::validate_for_source`]'s fixed one makes
+    /// valid view data that would fail that check). A `pos_equal_eps` of zero skips that check.
+    #[doc(hidden)]
+    pub fn validate_for_source_eps<P>(&self, source: &P, pos_equal_eps: T) -> ViewDataValidation<T>
+    where
+        P: PlineSource<Num = T> + ?Sized,
+    {
         if source.vertex_count() < 2 {
             return ViewDataValidation::SourceHasNoSegments;
         }
@@ -664,7 +680,7 @@ where
         // end point should never lie directly on top of end index segment start
         if self
             .end_point
-            .fuzzy_eq_eps(source.at(end_index).pos(), validation_eps)
+            .fuzzy_eq_eps(source.at(end_index).pos(), pos_equal_eps)
         {
             return ViewDataValidation::EndPointOnFinalOffsetVertex {
                 end_point: self.end_point,

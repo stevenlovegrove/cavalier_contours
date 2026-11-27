@@ -211,6 +211,33 @@ fn from_slice_points_collapsed_across_near_vertex() {
 }
 
 #[test]
+fn from_slice_points_near_vertex_with_small_eps() {
+    // End point is further than `pos_equal_eps` from the start of its segment but within the
+    // default validation epsilon (1e-5) of it: valid view data at this `pos_equal_eps`, so the
+    // debug validation must use it too.
+    let pos_equal_eps = 1e-9;
+    let pline = pline_closed![(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 1.0, 0.0), (0.0, 1.0, 0.0)];
+
+    let slice = PlineViewData::from_slice_points(
+        &pline,
+        Vector2::new(0.5, 0.0),
+        0,
+        Vector2::new(1.0, 6e-7),
+        1,
+        pos_equal_eps,
+    )
+    .unwrap();
+
+    assert_eq!(
+        slice.validate_for_source_eps(&pline, pos_equal_eps),
+        cavalier_contours::polyline::ViewDataValidation::IsValid
+    );
+    let pline_from_slice = Polyline::create_from(&slice.view(&pline));
+    let expected_result = pline_open![(0.5, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 6e-7, 0.0)];
+    assert_fuzzy_eq!(&pline_from_slice, &expected_result);
+}
+
+#[test]
 fn from_slice_points_multi_seg() {
     let pline = pline_closed![(0.0, 0.0, 1.0), (1.0, 0.0, 0.0), (1.0, 1.0, 0.0)];
     // complete polyline
