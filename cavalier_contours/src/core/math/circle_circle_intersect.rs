@@ -94,7 +94,19 @@ where
     let diff = rad1_sq - a * a;
 
     if diff <= T::zero() {
-        return TangentIntersect { point: midpoint };
+        // Within epsilon of touching but not crossing: where the two come closest, on the line
+        // through their centers (each circle's place there, and the point halfway between them).
+        // Not `midpoint`: at `a` along that line, which is on both circles only where they touch
+        // exactly. Where one circle is nearly the other, one within it, `a` is far beyond both (two
+        // circles of radius 0.098, 1.8e-5 apart in radius, their centers 1.3e-5 apart, gave a point
+        // 0.04 off both).
+        let along = if a < T::zero() { -radius1 } else { radius1 };
+        let p1 = center1 + cv.scale(along / d);
+        let to_p1 = p1 - center2;
+        let p2 = center2 + to_p1.scale(radius2 / to_p1.length());
+        return TangentIntersect {
+            point: (p1 + p2).scale(T::one() / T::two()),
+        };
     }
 
     let h = diff.sqrt();

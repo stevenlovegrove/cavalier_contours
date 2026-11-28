@@ -135,6 +135,37 @@ fn nearly_one_circle_crossing_where_their_centers_are_little_more_apart_than_the
     ));
 }
 
+#[test]
+fn a_tangent_within_epsilon_of_touching_is_on_both_circles() {
+    // one circle within another, its radius 1.8e-5 less and its center 1.3e-5 off the other's, at
+    // epsilon 1e-5: within epsilon of touching from within, crossing nowhere. The tangent point is
+    // where they come closest, within epsilon of each (it was 0.04 off both, beyond the circles on
+    // the line of centers); and the same, either way round
+    let (r1, r2) = (0.09799911612929593f64, 0.09798068158096385f64);
+    let c1 = Vector2::new(160.45083587813934, -74.79075592989169);
+    let c2 = Vector2::new(160.450835923733, -74.79076893625877);
+    let on_both = |p: Vector2<f64>| {
+        assert!(((p - c1).length() - r1).abs() < 1e-5, "{p:?}");
+        assert!(((p - c2).length() - r2).abs() < 1e-5, "{p:?}");
+    };
+    let TangentIntersect { point } = circle_circle_intr(r1, c1, r2, c2, 1e-5) else {
+        panic!("expected a tangent");
+    };
+    on_both(point);
+    let TangentIntersect { point: back } = circle_circle_intr(r2, c2, r1, c1, 1e-5) else {
+        panic!("expected a tangent");
+    };
+    on_both(back);
+    assert!((point - back).length() < 1e-12, "{point:?} {back:?}");
+    // and outside each other, within epsilon of touching
+    let (c3, r3) = (Vector2::new(1.0 + 2.0 + 5e-6, 0.0), 2.0);
+    let TangentIntersect { point } = circle_circle_intr(1.0, Vector2::new(0.0, 0.0), r3, c3, 1e-5)
+    else {
+        panic!("expected a tangent");
+    };
+    assert!((point - Vector2::new(1.0 + 2.5e-6, 0.0)).length() < 1e-12, "{point:?}");
+}
+
 // KNOWN, not mended: where two circles lie within epsilon of each other along a stretch (nearly one
 // circle, crossing at a very shallow angle), an arc's end within epsilon of the other arc there is
 // taken by the arc-arc intersect in place of a crossing, however far along the stretch the crossing
