@@ -169,6 +169,44 @@ fn a_tangent_within_epsilon_of_touching_is_on_both_circles() {
     );
 }
 
+#[test]
+fn circles_are_one_only_where_within_epsilon_all_round() {
+    // two circles are one (overlapping) where they are within epsilon of each other all round:
+    // their centers' distance and their radii's difference together within it. Centers 8e-6
+    // apart and radii 8e-6 apart, at epsilon 1e-5, are 1.6e-5 apart at their farthest: not one,
+    // and where they cross is on both; half as far apart, they are one
+    let eps = 1e-5;
+    let (r1, c1) = (0.25f64, Vector2::new(150.0, -80.0));
+    let near =
+        |d: f64, dr: f64| circle_circle_intr(r1, c1, r1 + dr, Vector2::new(150.0 + d, -80.0), eps);
+    assert!(matches!(near(4e-6, 4e-6), Overlapping));
+    let on_both = |p: Vector2<f64>, dr: f64, d: f64| {
+        let c2 = Vector2::new(150.0 + d, -80.0);
+        ((p - c1).length() - r1).abs() < eps && ((p - c2).length() - (r1 + dr)).abs() < eps
+    };
+    match near(8e-6, 8e-6) {
+        TwoIntersects { point1, point2 } => {
+            assert!(
+                on_both(point1, 8e-6, 8e-6) && on_both(point2, 8e-6, 8e-6),
+                "{point1:?} {point2:?}"
+            )
+        }
+        TangentIntersect { point } => assert!(on_both(point, 8e-6, 8e-6), "{point:?}"),
+        other => panic!("{other:?}"),
+    }
+    // one radius, centers 8e-6 apart: within it all round, one; 1.2e-5 apart, they cross, on both
+    assert!(matches!(near(8e-6, 0.0), Overlapping));
+    match near(1.2e-5, 0.0) {
+        TwoIntersects { point1, point2 } => {
+            assert!(
+                on_both(point1, 0.0, 1.2e-5) && on_both(point2, 0.0, 1.2e-5),
+                "{point1:?} {point2:?}"
+            )
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
 // KNOWN, not mended: where two circles lie within epsilon of each other along a stretch (nearly one
 // circle, crossing at a very shallow angle), an arc's end within epsilon of the other arc there is
 // taken by the arc-arc intersect in place of a crossing, however far along the stretch the crossing
