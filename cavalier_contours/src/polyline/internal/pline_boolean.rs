@@ -659,16 +659,23 @@ where
         return result;
     }
 
+    // slice start points
+    let start_points: Vec<Vector2<T>> = slices
+        .iter()
+        .map(|slice| {
+            if slice.view_data.inverted_direction {
+                slice.view_data.end_point
+            } else {
+                slice.view_data.updated_start.pos()
+            }
+        })
+        .collect();
+
     // load all the slice start points into spatial index
     let aabb_index = {
         let mut builder = StaticAABB2DIndexBuilder::new(slices.len());
 
-        for slice in slices {
-            let pt = if slice.view_data.inverted_direction {
-                slice.view_data.end_point
-            } else {
-                slice.view_data.updated_start.pos()
-            };
+        for pt in &start_points {
             builder.add(pt.x, pt.y, pt.x, pt.y);
         }
 
@@ -745,14 +752,18 @@ where
             loop_count += 1;
 
             query_results.clear();
+            let ep = current_pline.last().unwrap().pos();
             let mut query_visitor = |i: usize| {
-                // skip already visited
-                if i == beginning_slice_idx || !visited_slice_idx[i] {
+                // skip already visited, and starts not fuzzy equal to the end point: the query box
+                // is only a first filter, its bounds `ep -/+ pos_equal_eps` are rounded and may take
+                // in a start just more than `pos_equal_eps` away on an axis
+                if (i == beginning_slice_idx || !visited_slice_idx[i])
+                    && start_points[i].fuzzy_eq_eps(ep, pos_equal_eps)
+                {
                     query_results.push(i);
                 }
             };
 
-            let ep = current_pline.last().unwrap().pos();
             aabb_index.visit_query_with_stack(
                 ep.x - pos_equal_eps,
                 ep.y - pos_equal_eps,

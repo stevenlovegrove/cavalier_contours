@@ -956,3 +956,68 @@ fn edge_along_a_long_edge_sharing_a_corner_by_end_distance() {
     let and = web.boolean_opt(&half, BooleanOp::And, &original);
     assert!(area(&and) < 1e-6);
 }
+
+#[test]
+fn circles_with_end_points_just_over_epsilon_apart_stitch_by_fuzzy_equal_ends() {
+    // two circles of one radius (each two half arcs) whose centres are 4e-6 apart on x and
+    // 1.0000000003e-5 on y (as these coordinates are in f64), at epsilon 1e-5: each one's end
+    // points lie on the other within epsilon, so they are taken as its intersects, but an end point
+    // of one and the nearest of the other are just more than epsilon apart on y, so they are not
+    // fuzzy equal; the stitching's query box about an end point, its bounds rounded, took in the
+    // other's (and its debug check that the result closes then failed)
+    let eps = 1e-5;
+    let b = 0.9999999999999999;
+    let mut c1 = Polyline::new_closed();
+    c1.add(187.153629, -142.790283, b);
+    c1.add(187.028629, -142.790283, b);
+    let mut c2 = Polyline::new_closed();
+    c2.add(187.153633, -142.790293, b);
+    c2.add(187.028633, -142.790293, b);
+    let (r, d) = (0.0625_f64, 4e-6_f64.hypot(1e-5));
+    // the lens two circles of radius r, d apart, make
+    let lens = 2.0 * r * r * (d / (2.0 * r)).acos() - d / 2.0 * (4.0 * r * r - d * d).sqrt();
+    let area = |res: &BooleanResult<Polyline>| -> f64 {
+        res.pos_plines.iter().map(|p| p.pline.area().abs()).sum()
+    };
+    let options = [
+        PlineBooleanOptions {
+            pos_equal_eps: eps,
+            ..Default::default()
+        },
+        PlineBooleanOptions {
+            pos_equal_eps: eps,
+            parallel_test: ParallelTest::EndDistance,
+            keep_end_intersects: true,
+            ..Default::default()
+        },
+    ];
+    // (an intersect taken at an end point within epsilon of the other circle moves the boundary by
+    // no more than epsilon: the area by no more than epsilon times a perimeter)
+    let area_eps = 2.0 * std::f64::consts::PI * r * eps;
+    let test_set1 = ModifiedPlineSet::new(&c1, true, true);
+    let test_set2 = ModifiedPlineSet::new(&c2, true, true);
+    for o in &options {
+        test_set1.accept_closure(&mut |c1, state1| {
+            test_set2.accept_closure(&mut |c2, state2| {
+                let and = c1.boolean_opt(&c2, BooleanOp::And, o);
+                assert_eq!(
+                    and.pos_plines.len(),
+                    1,
+                    "state1: {state1:?} state2: {state2:?}"
+                );
+                assert!(
+                    (area(&and) - lens).abs() < area_eps,
+                    "and {} lens {lens} state1: {state1:?} state2: {state2:?}",
+                    area(&and)
+                );
+                let or = c1.boolean_opt(&c2, BooleanOp::Or, o);
+                let union = 2.0 * std::f64::consts::PI * r * r - lens;
+                assert!(
+                    (area(&or) - union).abs() < area_eps,
+                    "or {} union {union} state1: {state1:?} state2: {state2:?}",
+                    area(&or)
+                );
+            });
+        });
+    }
+}
