@@ -167,3 +167,26 @@ fn point_segment_uses_position_epsilon() {
     let result = line_circle_intr(point, point, 100.0, Vector2::new(0.0, 0.0), 0.01);
     assert_case_eq!(result, TangentIntersect { t0: 0.0 });
 }
+
+#[test]
+fn short_segment_nearly_vertical_crossing_a_circle_at_a_small_epsilon() {
+    // a segment 3.4e-5 long, 9e-12 off vertical (not within the vertical branch's epsilon), 9.25e-9
+    // within the edge of a circle of radius 0.0625, at epsilon 1e-9: by the line's equation y = m x + c
+    // (m about 3.7e6) the intersect points were found 1.1e-8 off the line (a debug assertion in
+    // parametric_from_point failing); found along the line, each is on it and on the circle
+    let (radius, center) = (0.0625f64, Vector2::new(100.0, -100.0));
+    let p0 = Vector2::new(100.0625 - 9.25e-9 - 9.25e-12, -100.000034);
+    let p1 = Vector2::new(100.0625 - 9.25e-9, -100.0);
+    let eps = 1e-9;
+    let TwoIntersects { t0, t1 } = line_circle_intr(p0, p1, radius, center, eps) else {
+        panic!("expected two intersects");
+    };
+    assert!(t0 < t1);
+    for t in [t0, t1] {
+        let point = p0 + (p1 - p0).scale(t);
+        assert!(
+            ((point - center).length() - radius).abs() < 1e-12,
+            "{t}: {point:?}"
+        );
+    }
+}

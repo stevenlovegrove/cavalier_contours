@@ -1,6 +1,4 @@
 use super::Vector2;
-use super::base_math::min_max;
-use crate::core::math::parametric_from_point;
 use crate::core::traits::Real;
 
 /// Holds the result of finding the intersect between a line segment and a circle.
@@ -66,19 +64,15 @@ pub fn line_circle_intr<T>(
 where
     T: Real,
 {
-    // This function solves for t by solving for cartesian intersect points via geometric
-    // equations with the circle centered at (0, 0). Using the line equation of the form
-    // Ax + By + C = 0 (taken from p1 and p0 shifted to the origin) and comparing with the circle
-    // radius. The x, y cartesian points are then converted to parametric t representation using
-    // p0 and p1.
-
-    // This approach was found to be more numerically stable than solving for t using the quadratic
-    // equations.
+    // This function solves for t along the line from the foot of the perpendicular from the circle's
+    // center: the intersects are that far either side of it, by the radius and the center's distance
+    // from the line. The points found are on the line, whatever its direction. (Solving for the
+    // cartesian points by the line's equation y = m x + c lost them for a line close to vertical but
+    // not within the vertical branch's epsilon: a segment 3.4e-5 long, 9e-12 off vertical, gave
+    // points 1.1e-8 off it.)
 
     use LineCircleIntr::{NoIntersect, TangentIntersect, TwoIntersects};
 
-    let dx = p1.x - p0.x;
-    let dy = p1.y - p0.y;
     let h = circle_center.x;
     let k = circle_center.y;
 
@@ -96,77 +90,34 @@ where
         return NoIntersect;
     }
 
-    let p0_shifted = p0 - circle_center;
-    let p1_shifted = p1 - circle_center;
-
-    // note: using Real number's defined epsilon for this check since it's just avoiding division by
-    // too small a number, using the epsilon passed into this function causes unneeded loss of
-    // precision (this branch is not directly determining the intersect result case returned)
-    let (a, b, c) = if dx.fuzzy_eq_zero() {
-        // vertical line, using average of point x values for fuzziness
-        let x_pos = (p1_shifted.x + p0_shifted.x) / T::two();
-        // x = x_pos
-        // x - x_pos = 0
-
-        // A = 1
-        // B = 0
-        // C = -x_pos
-        (T::one(), T::zero(), -x_pos)
-    } else {
-        // (y - y1) = m(x - x1)
-        // y - y1 = mx - mx1
-        // mx - y + y1 - mx1 = 0
-
-        // A = -m
-        // B = 1.0
-        // C = -y1 + m*x1
-
-        // m = (y1 - y0) / (x1 - x0)
-
-        let m = dy / dx;
-        (m, -T::one(), p1_shifted.y - m * p1_shifted.x)
-    };
-
-    let a2 = a * a;
-    let b2 = b * b;
-    let c2 = c * c;
-    let r2 = radius * radius;
-    let a2_b2 = a2 + b2;
-
-    // shortest distance from point on line to origin
-    let shortest_dist = c.abs() / (a2_b2).sqrt();
+    let d = p1 - p0;
+    let length_squared = d.dot(d);
+    // the foot of the perpendicular from the center, as a parametric value and a point
+    let t_foot = (circle_center - p0).dot(d) / length_squared;
+    let foot = p0 + d.scale(t_foot);
+    // shortest distance from the line to the center
+    let shortest_dist = (foot - circle_center).length();
 
     if shortest_dist > radius + eps {
         return NoIntersect;
     }
 
-    let inv_a2_b2 = T::one() / a2_b2;
-    // adding h and k back to solution terms (shifting from origin back to real coordinates)
-    let x0 = -a * c * inv_a2_b2 + h;
-    let y0 = -b * c * inv_a2_b2 + k;
-
     if shortest_dist >= radius {
-        let t = parametric_from_point(p0, p1, Vector2::new(x0, y0), eps);
-        return TangentIntersect { t0: t };
+        return TangentIntersect { t0: t_foot };
     }
 
-    let d = r2 - c2 * inv_a2_b2;
-    // Taking abs avoids NaN if round-off makes d slightly negative after shortest_dist compared
-    // less than radius above.
-    let mult = (d * inv_a2_b2).abs().sqrt();
-
-    let point1 = Vector2::new(x0 + b * mult, y0 - a * mult);
-    let point2 = Vector2::new(x0 - b * mult, y0 + a * mult);
+    // half the chord, as a parametric value (by (r - d)(r + d), which keeps its precision where the
+    // line passes near the circle's edge)
+    let half = ((radius - shortest_dist) * (radius + shortest_dist) / length_squared).sqrt();
+    let (t0, t1) = (t_foot - half, t_foot + half);
+    let point1 = p0 + d.scale(t0);
+    let point2 = p0 + d.scale(t1);
     // Apply the positional epsilon to the intersection positions. Avoiding comparing shortest_dist
     // with the radius because that can merge points much farther apart than epsilon when the circle
     // radius is large.
     if point1.fuzzy_eq_eps(point2, eps) {
-        let t = parametric_from_point(p0, p1, Vector2::new(x0, y0), eps);
-        return TangentIntersect { t0: t };
+        return TangentIntersect { t0: t_foot };
     }
 
-    let sol1 = parametric_from_point(p0, p1, point1, eps);
-    let sol2 = parametric_from_point(p0, p1, point2, eps);
-    let (t0, t1) = min_max(sol1, sol2);
     TwoIntersects { t0, t1 }
 }
