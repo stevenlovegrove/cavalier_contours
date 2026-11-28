@@ -236,12 +236,13 @@ pub fn slice_at_intersects<P, T, F>(
 }
 
 /// A piece of a slice along one segment of its source: its midpoint, its direction there (the
-/// chord of the piece, which is an arc's direction at its midpoint too), and whether it is an arc.
+/// chord of the piece, which is an arc's direction at its midpoint too), and its bulge.
 #[derive(Debug, Clone, Copy)]
 pub struct SlicePiece<T> {
     pub midpoint: Vector2<T>,
     pub direction: Vector2<T>,
-    pub is_arc: bool,
+    /// Its bulge (zero for a line)
+    pub bulge: T,
 }
 
 impl<T> SlicePiece<T>
@@ -252,7 +253,7 @@ where
         Self {
             midpoint: seg_midpoint(start, end),
             direction: end.pos() - start.pos(),
-            is_arc: !start.bulge_is_zero(),
+            bulge: start.bulge,
         }
     }
 }
@@ -536,29 +537,33 @@ where
         }
     };
 
-    // slice pline1: judged by the first of its pieces not along pline2 (inside pline2 or not);
-    // where all are along it, kept where the result's side of it is (the side outside pline1 for a
-    // union, inside for an intersection, ...) as a point beside its first piece is in pline2 or not
+    // a slice of either polyline is judged by the first of its pieces not along the other (inside
+    // it or not); one all along the other is, of pline1, kept where the result's side of it is (the
+    // side outside pline1 for a union, inside for an intersection, ...) as a point beside its first
+    // piece is in pline2 or not, and of pline2 discarded (pline1's slice along it is kept where one
+    // is)
     let mut pline1_pred = |pieces: &mut dyn Iterator<Item = SlicePiece<T>>| -> bool {
-        let Some(first) = pieces.next() else {
-            return false;
-        };
-        let by_midpoint = |pt: Vector2<T>| match mode {
-            PruneMode::Union | PruneMode::FirstMinusSecond => !point_in_pline2(pt),
-            PruneMode::Intersection | PruneMode::SecondMinusFirst => point_in_pline2(pt),
-        };
-        if !along_pline2(first) {
-            return by_midpoint(first.midpoint);
-        }
-        if let Some(off) = first_not(pieces, &along_pline2) {
-            return by_midpoint(off.midpoint);
-        }
-        let (pt, direction) = (first.midpoint, first.direction);
-        match mode {
-            PruneMode::Union => !point_in_pline2(beside_pline1(pt, direction, false)),
-            PruneMode::Intersection => point_in_pline2(beside_pline1(pt, direction, true)),
-            PruneMode::FirstMinusSecond => !point_in_pline2(beside_pline1(pt, direction, true)),
-            PruneMode::SecondMinusFirst => point_in_pline2(beside_pline1(pt, direction, false)),
+        match judged(pieces, &along_pline2) {
+            Judged::Empty => false,
+            Judged::Off(off) => match mode {
+                PruneMode::Union | PruneMode::FirstMinusSecond => !point_in_pline2(off.midpoint),
+                PruneMode::Intersection | PruneMode::SecondMinusFirst => {
+                    point_in_pline2(off.midpoint)
+                }
+            },
+            Judged::AllAlong(first) => {
+                let (pt, direction) = (first.midpoint, first.direction);
+                match mode {
+                    PruneMode::Union => !point_in_pline2(beside_pline1(pt, direction, false)),
+                    PruneMode::Intersection => point_in_pline2(beside_pline1(pt, direction, true)),
+                    PruneMode::FirstMinusSecond => {
+                        !point_in_pline2(beside_pline1(pt, direction, true))
+                    }
+                    PruneMode::SecondMinusFirst => {
+                        point_in_pline2(beside_pline1(pt, direction, false))
+                    }
+                }
+            }
         }
     };
     slice_at_intersects_directed(
@@ -572,25 +577,15 @@ where
 
     let pline2_start = slices_remaining.len();
 
-    // slice pline2: judged by the first of its pieces not along pline1; where all are along it,
-    // discarded (pline1's slice along it is kept where one is)
     let mut pline2_pred = |pieces: &mut dyn Iterator<Item = SlicePiece<T>>| -> bool {
-        let Some(first) = pieces.next() else {
-            return false;
-        };
-        let judged = if along_pline1(first) {
-            match first_not(pieces, &along_pline1) {
-                Some(off) => off,
-                None => return false,
-            }
-        } else {
-            first
-        };
-        match mode {
-            PruneMode::Union | PruneMode::SecondMinusFirst => !point_in_pline1(judged.midpoint),
-            PruneMode::Intersection | PruneMode::FirstMinusSecond => {
-                point_in_pline1(judged.midpoint)
-            }
+        match judged(pieces, &along_pline1) {
+            Judged::Empty | Judged::AllAlong(_) => false,
+            Judged::Off(off) => match mode {
+                PruneMode::Union | PruneMode::SecondMinusFirst => !point_in_pline1(off.midpoint),
+                PruneMode::Intersection | PruneMode::FirstMinusSecond => {
+                    point_in_pline1(off.midpoint)
+                }
+            },
         }
     };
     slice_at_intersects_directed(
@@ -648,27 +643,42 @@ where
         starts,
     }
 }
-/// The first of `pieces` not `along`
-fn first_not<T>(
+/// How a slice is judged: by its first piece not along the other polyline, or, all along it, by its
+/// first piece
+enum Judged<T> {
+    Empty,
+    Off(SlicePiece<T>),
+    AllAlong(SlicePiece<T>),
+}
+
+fn judged<T>(
     pieces: &mut dyn Iterator<Item = SlicePiece<T>>,
     along: &dyn Fn(SlicePiece<T>) -> bool,
-) -> Option<SlicePiece<T>>
+) -> Judged<T>
 where
     T: Real,
 {
+    let Some(first) = pieces.next() else {
+        return Judged::Empty;
+    };
+    if !along(first) {
+        return Judged::Off(first);
+    }
     for piece in pieces {
         if !along(piece) {
-            return Some(piece);
+            return Judged::Off(piece);
         }
     }
-    None
+    Judged::AllAlong(first)
 }
 
 /// Whether a piece of a slice lies along `other` where the two are not found as overlapping: a
 /// line along an arc, or an arc along a line (overlapping lines and arcs of one circle are found as
 /// overlaps). It is longer than twice `pos_equal_eps`, its midpoint is within `pos_equal_eps` of
-/// `other`'s segment of the other kind, and its half leaves that segment's tangent there by less
-/// than `pos_equal_eps`.
+/// `other`'s segment of the other kind, and its half leaves that segment's tangent there, with the
+/// bow of the arc of the two over its length, by less than `pos_equal_eps` (so the two are within
+/// about that of each other all along it: a line along an arc of radius R only for a length L with
+/// L squared over 8 R within it).
 fn lies_along<S, T>(other: &S, piece: SlicePiece<T>, pos_equal_eps: T) -> bool
 where
     S: PlineSource<Num = T> + ?Sized,
@@ -683,13 +693,18 @@ where
     }
     let v1 = other.at(closest.seg_start_index);
     let v2 = other.at(other.next_wrapping_index(closest.seg_start_index));
-    if v1.bulge_is_zero() != piece.is_arc {
+    let piece_is_arc = !piece.bulge.is_zero();
+    if v1.bulge_is_zero() != piece_is_arc {
         return false;
     }
+    // (and the bow of whichever is the arc over the piece's length: the piece's own sagitta, chord
+    // times half its bulge, or the other arc's, the length squared over eight times its radius)
+    let mut other_radius = T::zero();
     let tangent = if v1.bulge_is_zero() {
         v2.pos() - v1.pos()
     } else {
-        let (_, center) = seg_arc_radius_and_center(v1, v2);
+        let (radius, center) = seg_arc_radius_and_center(v1, v2);
+        other_radius = radius;
         let radial = (closest.seg_point - center).perp();
         if v1.bulge < T::zero() {
             -radial
@@ -704,7 +719,12 @@ where
         return false;
     }
     let sin = direction.perp_dot(tangent) / (length * tangent_length);
-    (sin * length / T::two()).abs() < pos_equal_eps
+    let bow = if piece_is_arc {
+        length * piece.bulge.abs() / T::two()
+    } else {
+        length * length / (T::from(8.0).unwrap() * other_radius)
+    };
+    (sin * length / T::two()).abs() + bow < pos_equal_eps
 }
 
 pub trait StitchSelector {

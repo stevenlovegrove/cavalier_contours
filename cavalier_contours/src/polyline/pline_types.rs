@@ -328,8 +328,9 @@ where
     pub keep_end_intersects: bool,
     /// If true then where a slice of either polyline runs along the other where that is not found
     /// as an overlap (a line along an arc, or an arc along a line: a piece of it longer than twice
-    /// `pos_equal_eps`, within it of the other's segment of the other kind at its midpoint, in line
-    /// with it there), it is not kept or discarded by
+    /// `pos_equal_eps`, within it of the other's segment of the other kind at its midpoint, and in
+    /// line with it there, angle and bow together, to within it over its length), it is not kept
+    /// or discarded by
     /// whether that midpoint is inside the other, which may go either way: it is judged by the
     /// first of its pieces (one per segment it passes) that does not run along the other; where
     /// all do, a slice of the first is kept by whether a point twice epsilon beside it, on the

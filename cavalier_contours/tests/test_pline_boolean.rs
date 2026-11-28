@@ -1333,11 +1333,6 @@ fn two_round_ends_on_one_circle_turned_a_little_by_coincident_by_side() {
     let test_set2 = ModifiedPlineSet::new(&pad, true, true);
     test_set1.accept_closure(&mut |first, state1| {
         test_set2.accept_closure(&mut |second, state2| {
-            // (both the same way round, as the polylines given to a boolean are by pango-plane,
-            // which this is for)
-            if state1.inverted_direction != state2.inverted_direction {
-                return;
-            }
             for (x, y, nx) in [(&first, &second, a1), (&second, &first, a2)] {
                 for (op, want) in [
                     (BooleanOp::And, both),
