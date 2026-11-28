@@ -14,7 +14,8 @@ use crate::{
         PlineIntersectVisitContext, PlineIntersectVisitor, PlineIntersectsCollection,
         PlineOverlappingIntersect, PlineSegIntr, PlineSource, PlineView, PlineViewData,
         TwoPlinesIntersectFilterItem, TwoPlinesIntersectVisitor, pline_seg_intr_opt,
-        seg_fast_approx_bounding_box, seg_split_at_point, seg_tangent_vector,
+        seg_arc_radius_and_center, seg_fast_approx_bounding_box, seg_midpoint, seg_split_at_point,
+        seg_tangent_vector,
     },
 };
 use ahash::{HashMap, HashMapExt};
@@ -1099,6 +1100,31 @@ where
     }
 }
 
+/// A value increasing with position along the segment of `pline` starting at `start_index`, for
+/// points on (or within epsilon of) that segment: the squared distance from its start for a line,
+/// and for an arc the angle about its center from its midpoint, in the arc's direction. (The
+/// distance from an arc's start is a poor measure near the end of an arc of nearly a half circle:
+/// it hardly changes there, and a point within epsilon of the arc but off it may be farther from
+/// the start than one after it along the arc.)
+fn position_along_seg<P, T>(pline: &P, start_index: usize, point: Vector2<T>) -> T
+where
+    P: PlineSource<Num = T> + ?Sized,
+    T: Real,
+{
+    let v1 = pline.at(start_index);
+    let v2 = pline.at(pline.next_wrapping_index(start_index));
+    if v1.bulge_is_zero() {
+        return dist_squared(v1.pos(), point);
+    }
+    let (_, center) = seg_arc_radius_and_center(v1, v2);
+    // (an arc's sweep is at most a half circle, so from its midpoint the angle to any point on it
+    // is within a quarter turn either way: well away from the half turn where atan2 wraps)
+    let mid = seg_midpoint(v1, v2) - center;
+    let to_point = point - center;
+    let angle = mid.perp_dot(to_point).atan2(mid.dot(to_point));
+    if v1.bulge_is_neg() { -angle } else { angle }
+}
+
 /// Sorts the overlapping `intersects` given according to `pline2` direction and vertex indexes
 /// and returns all the overlapping `intersects` joined together into slices.
 ///
@@ -1125,25 +1151,35 @@ where
         intersects
             .iter()
             .all(|intr: &PlineOverlappingIntersect<T>| {
-                let start = pline2.at(intr.start_index2).pos();
-                let dist1 = dist_squared(start, intr.point1);
-                let dist2 = dist_squared(start, intr.point2);
-                dist1 <= dist2
+                let along1 = position_along_seg(pline2, intr.start_index2, intr.point1);
+                let along2 = position_along_seg(pline2, intr.start_index2, intr.point2);
+                along1 <= along2
             }),
         "intersect point1 and point2 expected to be sorted according to pline2 direction!"
     );
 
     // sort the intersects according to pline2 direction (points within the intersects
-    // are already sorted with point1 closer to start of the pline2 segment than point2)
-    intersects.sort_unstable_by(|intr_a, intr_b| {
-        intr_a.start_index2.cmp(&intr_b.start_index2).then_with(|| {
-            // equal start_index2 so sort by distance from start
-            let start = pline2.at(intr_a.start_index2).pos();
-            let dist1 = dist_squared(start, intr_a.point1);
-            let dist2 = dist_squared(start, intr_b.point1);
-            dist1.total_cmp(&dist2)
+    // are already sorted with point1 closer to start of the pline2 segment than point2), each
+    // one's position along its segment found once
+    let mut keyed: Vec<(T, PlineOverlappingIntersect<T>)> = intersects
+        .iter()
+        .map(|intr| {
+            (
+                position_along_seg(pline2, intr.start_index2, intr.point1),
+                *intr,
+            )
         })
+        .collect();
+    keyed.sort_unstable_by(|(along_a, intr_a), (along_b, intr_b)| {
+        intr_a
+            .start_index2
+            .cmp(&intr_b.start_index2)
+            // equal start_index2 so sort by position along the segment
+            .then_with(|| along_a.total_cmp(along_b))
     });
+    for (intr, (_, sorted)) in intersects.iter_mut().zip(keyed) {
+        *intr = sorted;
+    }
 
     let mut start_intr = &intersects[0];
     let mut end_intr = None;
