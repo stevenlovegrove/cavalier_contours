@@ -8,8 +8,8 @@ use crate::{
     polyline::{
         BooleanOp, BooleanPlineSlice, BooleanResult, BooleanResultInfo, BooleanResultPline,
         FindIntersectsOptions, PlineBasicIntersect, PlineBooleanOptions, PlineCreation,
-        PlineSource, PlineVertex, PlineViewData, seg_arc_radius_and_center, seg_midpoint,
-        seg_split_at_point,
+        PlineSource, PlineVertex, PlineViewData, seg_arc_radius_and_center, seg_closest_point,
+        seg_midpoint, seg_split_at_point,
     },
 };
 use std::collections::BTreeMap;
@@ -494,7 +494,15 @@ where
     R: PlineSource<Num = T> + ?Sized,
     T: Real,
 {
-    prune_slices_opt(pline1, pline2, boolean_info, mode, pos_equal_eps, false)
+    prune_slices_opt(
+        pline1,
+        pline2,
+        boolean_info,
+        mode,
+        pos_equal_eps,
+        false,
+        None,
+    )
 }
 
 /// Same as [`prune_slices`], and where `coincident_by_side` is true a slice is judged by the first
@@ -507,6 +515,7 @@ pub fn prune_slices_opt<P, R, T>(
     mode: PruneMode,
     pos_equal_eps: T,
     coincident_by_side: bool,
+    pline1_aabb_index: Option<&StaticAABB2DIndex<T>>,
 ) -> PrunedSlices<T>
 where
     P: PlineSource<Num = T> + ?Sized,
@@ -521,10 +530,16 @@ where
     // line with it (its half leaving the other's tangent there by less than epsilon), so its
     // midpoint alone cannot say on which side of the other it is (a short slice between two
     // crossings near each other is within epsilon of the other at its midpoint, not along it)
+    // (each found by its spatial index where it has one or is large enough to want one, made when
+    // first wanted, and not asked of a polyline with no segment of the piece's other kind)
+    let (other1, other2) = (
+        Along::new(pline1, pline1_aabb_index),
+        Along::new(pline2, None),
+    );
     let along_pline1 =
-        |piece: SlicePiece<T>| coincident_by_side && lies_along(pline1, piece, pos_equal_eps);
+        |piece: SlicePiece<T>| coincident_by_side && other1.lies_along(piece, pos_equal_eps);
     let along_pline2 =
-        |piece: SlicePiece<T>| coincident_by_side && lies_along(pline2, piece, pos_equal_eps);
+        |piece: SlicePiece<T>| coincident_by_side && other2.lies_along(piece, pos_equal_eps);
     // a point twice epsilon beside a slice of pline1, on its inside or its outside (pline1's inside
     // is left of its direction where it is counter clockwise)
     let pline1_ccw = boolean_info.pline1_orientation == PlineOrientation::CounterClockwise;
@@ -672,59 +687,145 @@ where
     Judged::AllAlong(first)
 }
 
-/// Whether a piece of a slice lies along `other` where the two are not found as overlapping: a
-/// line along an arc, or an arc along a line (overlapping lines and arcs of one circle are found as
-/// overlaps). It is longer than twice `pos_equal_eps`, its midpoint is within `pos_equal_eps` of
-/// `other`'s segment of the other kind, and its half leaves that segment's tangent there, with the
-/// bow of the arc of the two over its length, by less than `pos_equal_eps` (so the two are within
-/// about that of each other all along it: a line along an arc of radius R only for a length L with
-/// L squared over 8 R within it).
-fn lies_along<S, T>(other: &S, piece: SlicePiece<T>, pos_equal_eps: T) -> bool
+/// A polyline asked whether pieces of the other's slices lie along it: its spatial index (given,
+/// or made when first wanted where it has more than a few segments) and which kinds of segment it
+/// has (found when first wanted)
+struct Along<'a, S, T>
 where
     S: PlineSource<Num = T> + ?Sized,
     T: Real,
 {
-    let (point, direction) = (piece.midpoint, piece.direction);
-    let Some(closest) = other.closest_point(point, pos_equal_eps) else {
-        return false;
-    };
-    if closest.distance >= pos_equal_eps {
-        return false;
-    }
-    let v1 = other.at(closest.seg_start_index);
-    let v2 = other.at(other.next_wrapping_index(closest.seg_start_index));
-    let piece_is_arc = !piece.bulge.is_zero();
-    if v1.bulge_is_zero() != piece_is_arc {
-        return false;
-    }
-    // (and the bow of whichever is the arc over the piece's length: the piece's own sagitta, chord
-    // times half its bulge, or the other arc's, the length squared over eight times its radius)
-    let mut other_radius = T::zero();
-    let tangent = if v1.bulge_is_zero() {
-        v2.pos() - v1.pos()
-    } else {
-        let (radius, center) = seg_arc_radius_and_center(v1, v2);
-        other_radius = radius;
-        let radial = (closest.seg_point - center).perp();
-        if v1.bulge < T::zero() {
-            -radial
-        } else {
-            radial
+    pline: &'a S,
+    given: Option<&'a StaticAABB2DIndex<T>>,
+    made: std::cell::OnceCell<Option<StaticAABB2DIndex<T>>>,
+    kinds: std::cell::OnceCell<(bool, bool)>,
+}
+
+impl<'a, S, T> Along<'a, S, T>
+where
+    S: PlineSource<Num = T> + ?Sized,
+    T: Real,
+{
+    /// Segments below which a polyline is searched whole rather than by an index made for it
+    const INDEXED_FROM: usize = 16;
+
+    fn new(pline: &'a S, given: Option<&'a StaticAABB2DIndex<T>>) -> Self {
+        Self {
+            pline,
+            given,
+            made: std::cell::OnceCell::new(),
+            kinds: std::cell::OnceCell::new(),
         }
-    };
-    // (a piece no longer than twice epsilon is a place, not a run along another: its midpoint is
-    // within epsilon of its ends, which are on the other)
-    let (length, tangent_length) = (direction.length(), tangent.length());
-    if length <= pos_equal_eps + pos_equal_eps || tangent_length == T::zero() {
-        return false;
     }
-    let sin = direction.perp_dot(tangent) / (length * tangent_length);
-    let bow = if piece_is_arc {
-        length * piece.bulge.abs() / T::two()
-    } else {
-        length * length / (T::from(8.0).unwrap() * other_radius)
-    };
-    (sin * length / T::two()).abs() + bow < pos_equal_eps
+
+    fn index(&self) -> Option<&StaticAABB2DIndex<T>> {
+        self.given.or_else(|| {
+            self.made
+                .get_or_init(|| {
+                    (self.pline.vertex_count() >= Self::INDEXED_FROM)
+                        .then(|| self.pline.create_approx_aabb_index())
+                })
+                .as_ref()
+        })
+    }
+
+    /// The segment nearest `point` (its start index and the point on it), where one is within
+    /// `pos_equal_eps`: the first of those equally near, as `closest_point` takes it
+    fn nearest(&self, point: Vector2<T>, pos_equal_eps: T) -> Option<(usize, Vector2<T>)> {
+        let Some(index) = self.index() else {
+            return self
+                .pline
+                .closest_point(point, pos_equal_eps)
+                .filter(|c| c.distance < pos_equal_eps)
+                .map(|c| (c.seg_start_index, c.seg_point));
+        };
+        let mut near = index.query(
+            point.x - pos_equal_eps,
+            point.y - pos_equal_eps,
+            point.x + pos_equal_eps,
+            point.y + pos_equal_eps,
+        );
+        near.sort_unstable();
+        let mut best: Option<(usize, Vector2<T>, T)> = None;
+        for i in near {
+            let v1 = self.pline.at(i);
+            let v2 = self.pline.at(self.pline.next_wrapping_index(i));
+            let on = seg_closest_point(v1, v2, point, pos_equal_eps);
+            let d2 = dist_squared(on, point);
+            if best.is_none_or(|(_, _, b)| d2 < b) {
+                best = Some((i, on, d2));
+            }
+        }
+        best.filter(|&(_, _, d2)| d2.sqrt() < pos_equal_eps)
+            .map(|(i, on, _)| (i, on))
+    }
+
+    fn has(&self, arcs: bool) -> bool {
+        let (lines, arcs_found) = *self.kinds.get_or_init(|| {
+            let mut kinds = (false, false);
+            for i in 0..self.pline.vertex_count() {
+                if self.pline.at(i).bulge_is_zero() {
+                    kinds.0 = true;
+                } else {
+                    kinds.1 = true;
+                }
+            }
+            kinds
+        });
+        if arcs { arcs_found } else { lines }
+    }
+
+    /// Whether a piece of a slice lies along `other` where the two are not found as overlapping: a
+    /// line along an arc, or an arc along a line (overlapping lines and arcs of one circle are found as
+    /// overlaps). It is longer than twice `pos_equal_eps`, its midpoint is within `pos_equal_eps` of
+    /// `other`'s segment of the other kind, and its half leaves that segment's tangent there, with the
+    /// bow of the arc of the two over its length, by less than `pos_equal_eps` (so the two are within
+    /// about that of each other all along it: a line along an arc of radius R only for a length L with
+    /// L squared over 8 R within it).
+    fn lies_along(&self, piece: SlicePiece<T>, pos_equal_eps: T) -> bool {
+        let (point, direction) = (piece.midpoint, piece.direction);
+        let piece_is_arc = !piece.bulge.is_zero();
+        if !self.has(!piece_is_arc) {
+            return false;
+        }
+        let Some((at, seg_point)) = self.nearest(point, pos_equal_eps) else {
+            return false;
+        };
+        let other = self.pline;
+        let v1 = other.at(at);
+        let v2 = other.at(other.next_wrapping_index(at));
+        if v1.bulge_is_zero() != piece_is_arc {
+            return false;
+        }
+        // (and the bow of whichever is the arc over the piece's length: the piece's own sagitta, chord
+        // times half its bulge, or the other arc's, the length squared over eight times its radius)
+        let mut other_radius = T::zero();
+        let tangent = if v1.bulge_is_zero() {
+            v2.pos() - v1.pos()
+        } else {
+            let (radius, center) = seg_arc_radius_and_center(v1, v2);
+            other_radius = radius;
+            let radial = (seg_point - center).perp();
+            if v1.bulge < T::zero() {
+                -radial
+            } else {
+                radial
+            }
+        };
+        // (a piece no longer than twice epsilon is a place, not a run along another: its midpoint is
+        // within epsilon of its ends, which are on the other)
+        let (length, tangent_length) = (direction.length(), tangent.length());
+        if length <= pos_equal_eps + pos_equal_eps || tangent_length == T::zero() {
+            return false;
+        }
+        let sin = direction.perp_dot(tangent) / (length * tangent_length);
+        let bow = if piece_is_arc {
+            length * piece.bulge.abs() / T::two()
+        } else {
+            length * length / (T::from(8.0).unwrap() * other_radius)
+        };
+        (sin * length / T::two()).abs() + bow < pos_equal_eps
+    }
 }
 
 pub trait StitchSelector {
@@ -1115,6 +1216,7 @@ where
                     PruneMode::Union,
                     pos_equal_eps,
                     options.coincident_by_side,
+                    Some(pline1_aabb_index),
                 );
 
                 let stitch_selector = OrAndStitchSelector::from_pruned_slices(&pruned_slices);
@@ -1182,6 +1284,7 @@ where
                     PruneMode::Intersection,
                     pos_equal_eps,
                     options.coincident_by_side,
+                    Some(pline1_aabb_index),
                 );
 
                 let stitch_selector = OrAndStitchSelector::from_pruned_slices(&pruned_slices);
@@ -1230,6 +1333,7 @@ where
                     PruneMode::FirstMinusSecond,
                     pos_equal_eps,
                     options.coincident_by_side,
+                    Some(pline1_aabb_index),
                 );
 
                 let stitch_selector = NotXorStitchSelector::from_pruned_slices(&pruned_slices);
@@ -1279,6 +1383,7 @@ where
                     PruneMode::FirstMinusSecond,
                     pos_equal_eps,
                     options.coincident_by_side,
+                    Some(pline1_aabb_index),
                 );
 
                 let stitch_selector1 = NotXorStitchSelector::from_pruned_slices(&pruned_slices1);
@@ -1299,6 +1404,7 @@ where
                     PruneMode::SecondMinusFirst,
                     pos_equal_eps,
                     options.coincident_by_side,
+                    Some(pline1_aabb_index),
                 );
 
                 let stitch_selector2 = NotXorStitchSelector::from_pruned_slices(&pruned_slices2);
