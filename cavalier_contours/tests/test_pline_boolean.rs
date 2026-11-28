@@ -1251,3 +1251,107 @@ fn rectangles_an_edge_of_one_just_outside_the_others_within_a_large_epsilon() {
         });
     }
 }
+
+#[test]
+fn two_round_ends_on_one_circle_turned_a_little_by_coincident_by_side() {
+    // a track's round end and a pad's, on one circle of radius 0.125 about the origin, the pad
+    // turned by 1.9e-4 radians about it, its sides leaving the circle by fillets (arcs of radius
+    // 0.2 the other way round), its corner at the top of its circle moved onto the track's side:
+    // each one's corner where its side leaves the circle is 2.4e-5 from the other's, and the
+    // track's side lies within epsilon of the pad's fillet for a short span beside them. A line
+    // along an arc is not found as an overlap: both copies of that span were taken as inside the
+    // other polyline, both discarded, and the union had no result; with coincident_by_side the
+    // track's copy is kept by a point beside it
+    let eps = 1e-5;
+    let (r, turn) = (0.125, 1.9e-4f64);
+    let poly = |pts: &[(f64, f64, f64)]| {
+        let mut p = Polyline::new_closed();
+        for &(x, y, bulge) in pts {
+            p.add(x, y, bulge);
+        }
+        p
+    };
+    let half = 0.9999999999999999;
+    let track = poly(&[
+        (-1.0, -r, 0.0),
+        (0.0, -r, half),
+        (0.0, r, 0.0),
+        (-1.0, r, 0.0),
+    ]);
+    let pad = poly(&[
+        (
+            2.3749999857104168e-5,
+            -0.12499999774375001,
+            -0.198912367379658,
+        ),
+        (0.14145623362675908, -0.18355177039157256, 0.0),
+        (0.5000348709171051, -0.18348364044966756, 0.0),
+        (0.499965111032895, 0.18367364044852438, 0.0),
+        (
+            0.14138647374254898,
+            0.18360551050661938,
+            -0.19891236737965795,
+        ),
+        (-2.3749999857104168e-5, 0.125, half),
+    ]);
+    let area = |res: &BooleanResult<Polyline>| -> f64 {
+        res.pos_plines
+            .iter()
+            .map(|p| p.pline.area().abs())
+            .sum::<f64>()
+            - res
+                .neg_plines
+                .iter()
+                .map(|p| p.pline.area().abs())
+                .sum::<f64>()
+    };
+    let (a1, a2) = (track.area().abs(), pad.area().abs());
+    // where both are: the circle, and wedges of the turn's width (its angle times r squared)
+    let both = std::f64::consts::PI * r * r;
+    let area_eps = (track.path_length() + pad.path_length()) * eps + turn * r * r;
+    let options = PlineBooleanOptions {
+        pos_equal_eps: eps,
+        parallel_test: ParallelTest::EndDistance,
+        keep_end_intersects: true,
+        coincident_by_side: true,
+        ..Default::default()
+    };
+    let lost = track.boolean_opt(
+        &pad,
+        BooleanOp::Or,
+        &PlineBooleanOptions {
+            coincident_by_side: false,
+            ..options
+        },
+    );
+    assert!(
+        (area(&lost) - (a1 + a2 - both)).abs() > area_eps,
+        "{}",
+        area(&lost)
+    );
+    let test_set1 = ModifiedPlineSet::new(&track, true, true);
+    let test_set2 = ModifiedPlineSet::new(&pad, true, true);
+    test_set1.accept_closure(&mut |first, state1| {
+        test_set2.accept_closure(&mut |second, state2| {
+            // (both the same way round, as the polylines given to a boolean are by pango-plane,
+            // which this is for)
+            if state1.inverted_direction != state2.inverted_direction {
+                return;
+            }
+            for (x, y, nx) in [(&first, &second, a1), (&second, &first, a2)] {
+                for (op, want) in [
+                    (BooleanOp::And, both),
+                    (BooleanOp::Or, a1 + a2 - both),
+                    (BooleanOp::Not, nx - both),
+                ] {
+                    let res = x.boolean_opt(y, op, &options);
+                    assert!(
+                        (area(&res) - want).abs() < area_eps,
+                        "{op:?} {} want {want} state1: {state1:?} state2: {state2:?}",
+                        area(&res)
+                    );
+                }
+            }
+        });
+    });
+}

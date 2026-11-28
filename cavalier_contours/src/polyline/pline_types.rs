@@ -326,6 +326,20 @@ where
     /// segment's end point that the next segment does not find at its start point is kept (see
     /// [`FindIntersectsOptions::keep_end_intersects`]). False by default, the original behavior.
     pub keep_end_intersects: bool,
+    /// If true then where a slice of either polyline runs along the other where that is not found
+    /// as an overlap (a line along an arc, or an arc along a line: a piece of it longer than twice
+    /// `pos_equal_eps`, within it of the other's segment of the other kind at its midpoint, in line
+    /// with it there), it is not kept or discarded by
+    /// whether that midpoint is inside the other, which may go either way: it is judged by the
+    /// first of its pieces (one per segment it passes) that does not run along the other; where
+    /// all do, a slice of the first is kept by whether a point twice epsilon beside it, on the
+    /// side the operation asks about (outside it for a union and for the second less the first,
+    /// inside it for an intersection and for the first less the second), is in the second, and a
+    /// slice of the second is discarded, so the two are not both kept, nor both discarded. A line
+    /// tangent to an arc, within epsilon of it for a short span beside another's corner, had both
+    /// its slice and the arc's discarded, and a union had no result. False by default, the
+    /// original behavior (a slice judged by its first piece's midpoint).
+    pub coincident_by_side: bool,
 }
 
 impl<T> PlineBooleanOptions<'_, T>
@@ -341,6 +355,7 @@ where
             collapsed_area_eps: None,
             parallel_test: ParallelTest::PerpDot,
             keep_end_intersects: false,
+            coincident_by_side: false,
         }
     }
 }
