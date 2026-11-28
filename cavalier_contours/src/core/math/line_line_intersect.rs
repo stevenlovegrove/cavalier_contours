@@ -1,4 +1,7 @@
-use super::{Vector2, base_math::parametric_from_point};
+use super::{
+    Vector2,
+    base_math::{dist_squared, parametric_from_point},
+};
 use crate::core::traits::Real;
 
 /// Holds the result of finding the intersect between two line segments.
@@ -251,12 +254,7 @@ where
     if ((seg2_t1 - seg2_t0) * seg2_length).fuzzy_eq_zero_eps(eps) {
         // intersect is a single point (segments line up end to end)
         // determine if seg1_t is 0.0 or 1.0
-        let seg1_t = if v1.fuzzy_eq_eps(u1, eps) || v1.fuzzy_eq_eps(u2, eps) {
-            // v1 touches which is start of seg1
-            T::zero()
-        } else {
-            T::one()
-        };
+        let seg1_t = end_touching(v1, v2, u1 + u.scale(seg2_t0));
 
         return TrueIntersect {
             seg1_t,
@@ -265,6 +263,21 @@ where
     }
 
     Overlapping { seg2_t0, seg2_t1 }
+}
+
+/// Where segments that line up end to end touch at `point`, the parametric value of the first
+/// segment's end (`v1` or `v2`) that touches it: the nearer. (Asking whether `v1` is within epsilon
+/// of the second segment's ends took `v2` where `v1` touched but just more than epsilon away on an
+/// axis, `v2` being a whole segment's length away.)
+fn end_touching<T>(v1: Vector2<T>, v2: Vector2<T>, point: Vector2<T>) -> T
+where
+    T: Real,
+{
+    if dist_squared(v1, point) <= dist_squared(v2, point) {
+        T::zero()
+    } else {
+        T::one()
+    }
 }
 
 /// [`line_line_intr_opt`] with [`ParallelTest::EndDistance`].
@@ -371,11 +384,7 @@ where
 
     if ((seg2_t1 - seg2_t0) * seg2_length).fuzzy_eq_zero_eps(eps) {
         // intersect is a single point (segments line up end to end)
-        let seg1_t = if v1.fuzzy_eq_eps(u1, eps) || v1.fuzzy_eq_eps(u2, eps) {
-            T::zero()
-        } else {
-            T::one()
-        };
+        let seg1_t = end_touching(v1, v2, u1 + u.scale(seg2_t0));
 
         return TrueIntersect {
             seg1_t,

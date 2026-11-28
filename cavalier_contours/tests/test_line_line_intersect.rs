@@ -478,3 +478,40 @@ fn end_distance_agrees_at_unit_scale() {
         );
     }
 }
+
+#[test]
+fn end_to_end_touching_just_over_epsilon_apart_on_an_axis() {
+    // two collinear segments at 45 degrees lining up end to end, the first's start 1e-5 (as these
+    // coordinates are in f64, just more than epsilon) from the second's end on y: they touch at the
+    // first's start (seg1_t 0), not at its end a whole segment's length away
+    let eps = 1e-5;
+    let v1: Vector2<f64> = Vector2::new(141.1262286437627, -212.92475635623728);
+    let v2 = Vector2::new(141.38639864376267, -213.1849263562373);
+    let u1 = Vector2::new(141.0172886437627, -212.81582635623732);
+    let u2 = Vector2::new(141.1262286437627, -212.9247663562373);
+    // (where on the other segment they touch, to epsilon in position)
+    let (v_length, u_length) = ((v2 - v1).length(), (u2 - u1).length());
+    for parallel_test in [ParallelTest::PerpDot, ParallelTest::EndDistance] {
+        match line_line_intr_opt(v1, v2, u1, u2, eps, parallel_test) {
+            TrueIntersect { seg1_t, seg2_t } => {
+                assert_eq!(seg1_t, 0.0, "{parallel_test:?}");
+                assert!(
+                    ((seg2_t - 1.0) * u_length).abs() < eps,
+                    "{parallel_test:?} {seg2_t}"
+                );
+            }
+            r => panic!("{parallel_test:?}: {r:?}"),
+        }
+        // and the other way round, touching at the first's end
+        match line_line_intr_opt(u1, u2, v1, v2, eps, parallel_test) {
+            TrueIntersect { seg1_t, seg2_t } => {
+                assert_eq!(seg1_t, 1.0, "{parallel_test:?}");
+                assert!(
+                    (seg2_t * v_length).abs() < eps,
+                    "{parallel_test:?} {seg2_t}"
+                );
+            }
+            r => panic!("{parallel_test:?}: {r:?}"),
+        }
+    }
+}
