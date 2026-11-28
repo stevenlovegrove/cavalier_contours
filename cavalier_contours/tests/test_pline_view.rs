@@ -331,6 +331,42 @@ fn from_slice_points_off_segment_by_the_epsilon_and_the_rounding_of_their_coordi
 }
 
 #[test]
+fn from_slice_points_on_a_shallow_arc_to_the_rounding_of_its_center() {
+    // An arc of bulge 1e-7 across 30 at x 150 to 180: its center is 7.5e7 away, and a point on it is
+    // found on it only to that center's rounding (some 1.5e-8, at places along it). At an epsilon
+    // far finer than that, a point anywhere on the arc is valid view data, and one 1e-6 off it is
+    // not.
+    let pos_equal_eps = 1e-12;
+    let (y0, bulge) = (-170.0f64, 1e-7);
+    let pline = pline_closed![
+        (150.0, y0, bulge),
+        (180.0, y0, 0.0),
+        (165.0, y0 - 10.0, 0.0)
+    ];
+    let (v1, v2) = (pline.at(0), pline.at(1));
+    let (r, c): (f64, Vector2<f64>) =
+        cavalier_contours::polyline::seg_arc_radius_and_center(v1, v2);
+    let (a0, a1) = (
+        (v1.y - c.y).atan2(v1.x - c.x),
+        (v2.y - c.y).atan2(v2.x - c.x),
+    );
+    let end = Vector2::new(172.5, y0 - 5.0);
+    // (at a thousand places along it: some dozen of them, 0.015 along among them, are found 1.5e-8 off)
+    let along = (1..1000).map(|k| (k as f64 / 1000.0, 0.0, true));
+    for (t, off, valid) in along.chain([(0.5, 1e-6, false)]) {
+        let a = a0 + (a1 - a0) * t;
+        let start = Vector2::new(c.x + (r + off) * a.cos(), c.y + (r + off) * a.sin());
+        let slice = PlineViewData::from_slice_points(&pline, start, 0, end, 1, 1e-3).unwrap();
+        let got = slice.validate_for_source_eps(&pline, pos_equal_eps);
+        assert_eq!(
+            got == cavalier_contours::polyline::ViewDataValidation::IsValid,
+            valid,
+            "{t} {off:e}: {got:?}"
+        );
+    }
+}
+
+#[test]
 fn from_slice_points_multi_seg() {
     let pline = pline_closed![(0.0, 0.0, 1.0), (1.0, 0.0, 0.0), (1.0, 1.0, 0.0)];
     // complete polyline
