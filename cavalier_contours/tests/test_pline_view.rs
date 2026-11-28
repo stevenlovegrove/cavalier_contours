@@ -304,6 +304,33 @@ fn from_slice_points_off_segment_checked_at_the_operations_epsilon() {
 }
 
 #[test]
+fn from_slice_points_off_segment_by_the_epsilon_and_the_rounding_of_their_coordinates() {
+    // At coordinates near 180, the epsilon (1e-5) and a few times 1e-15 past it are the epsilon
+    // to their rounding: valid view data. A thousandth of the epsilon past it is not.
+    let pos_equal_eps = 1e-5;
+    let pline = pline_closed![
+        (150.0, -190.0, 0.0),
+        (180.0, -190.0, 0.0),
+        (180.0, -170.0, 0.0),
+        (150.0, -170.0, 0.0)
+    ];
+    let end = Vector2::new(180.0, -180.0);
+    for (off, valid) in [
+        (pos_equal_eps + 3e-15, true),
+        (pos_equal_eps * 1.001, false),
+    ] {
+        let start = Vector2::new(160.0, -190.0 - off);
+        let slice = PlineViewData::from_slice_points(&pline, start, 0, end, 1, 1e-3).unwrap();
+        let got = slice.validate_for_source_eps(&pline, pos_equal_eps);
+        assert_eq!(
+            got == cavalier_contours::polyline::ViewDataValidation::IsValid,
+            valid,
+            "{off:e}: {got:?}"
+        );
+    }
+}
+
+#[test]
 fn from_slice_points_multi_seg() {
     let pline = pline_closed![(0.0, 0.0, 1.0), (1.0, 0.0, 0.0), (1.0, 1.0, 0.0)];
     // complete polyline

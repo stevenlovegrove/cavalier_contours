@@ -630,10 +630,13 @@ where
     /// with (the constructors only rule out an end point within `pos_equal_eps` of that vertex, so
     /// a smaller `pos_equal_eps` than [`PlineViewData::validate_for_source`]'s fixed one makes
     /// valid view data that would fail that check). The start and end points are checked to lie on
-    /// their segments within `pos_equal_eps` too: an intersect found at `pos_equal_eps` may be up to
-    /// that far off one of its two segments (where two segments run within it of each other), and
-    /// no farther. A `pos_equal_eps` of zero skips the checks that depend on it (the end point not
-    /// on the final offset vertex, the points on their segments).
+    /// their segments within `pos_equal_eps` too, and the rounding of their coordinates: an intersect
+    /// found at `pos_equal_eps` may be up to that far off one of its two segments (where two
+    /// segments run within it of each other), and no farther than that and its coordinates'
+    /// rounding (twice the float epsilon of the largest of the point's and the segment's
+    /// coordinates: the point's own and its segment's). A `pos_equal_eps` of zero skips the checks
+    /// that depend on it (the end point not on the final offset vertex, the points on their
+    /// segments).
     #[doc(hidden)]
     pub fn validate_for_source_eps<P>(&self, source: &P, pos_equal_eps: T) -> ViewDataValidation<T>
     where
@@ -652,10 +655,13 @@ where
 
         let validation_eps = T::from(Self::VALIDATION_EPS).unwrap();
 
-        let on_seg_eps = pos_equal_eps;
         let point_is_on_segment = |seg_index, point: Vector2<T>| {
             let v1 = source.at(seg_index);
             let v2 = source.at(source.next_wrapping_index(seg_index));
+            let magnitude = [v1.x, v1.y, v2.x, v2.y, point.x, point.y]
+                .into_iter()
+                .fold(T::zero(), |m, c| num_traits::real::Real::max(m, c.abs()));
+            let on_seg_eps = pos_equal_eps + T::two() * T::epsilon() * magnitude;
             if point.fuzzy_eq_eps(v1.pos(), on_seg_eps) || point.fuzzy_eq_eps(v2.pos(), on_seg_eps)
             {
                 return true;
