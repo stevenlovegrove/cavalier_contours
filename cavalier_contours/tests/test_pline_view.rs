@@ -243,6 +243,38 @@ fn from_slice_points_near_vertex_with_small_eps() {
 }
 
 #[test]
+fn from_slice_points_off_segment_within_a_large_eps() {
+    // Start and end points 0.1 off their segment (as an intersect found at `pos_equal_eps` 0.2 may
+    // be, where another segment runs within it): valid view data at that `pos_equal_eps`, though
+    // more than the fixed on-segment epsilon (1e-3) off; not at a small one.
+    let pos_equal_eps = 0.2;
+    let pline = pline_closed![
+        (0.0, 0.0, 0.0),
+        (100.0, 0.0, 0.0),
+        (100.0, 10.0, 0.0),
+        (0.0, 10.0, 0.0)
+    ];
+    let start = Vector2::new(20.0, -0.1);
+    let end = Vector2::new(100.1, 5.0);
+
+    let slice = PlineViewData::from_slice_points(&pline, start, 0, end, 1, pos_equal_eps).unwrap();
+
+    assert_eq!(
+        slice.validate_for_source_eps(&pline, pos_equal_eps),
+        cavalier_contours::polyline::ViewDataValidation::IsValid
+    );
+    assert_eq!(
+        slice.validate_for_source_eps(&pline, POS_EQ_EPS),
+        cavalier_contours::polyline::ViewDataValidation::UpdatedStartNotOnSegment {
+            start_point: start
+        }
+    );
+    let pline_from_slice = Polyline::create_from(&slice.view(&pline));
+    let expected_result = pline_open![(20.0, -0.1, 0.0), (100.0, 0.0, 0.0), (100.1, 5.0, 0.0)];
+    assert_fuzzy_eq!(&pline_from_slice, &expected_result);
+}
+
+#[test]
 fn from_slice_points_multi_seg() {
     let pline = pline_closed![(0.0, 0.0, 1.0), (1.0, 0.0, 0.0), (1.0, 1.0, 0.0)];
     // complete polyline

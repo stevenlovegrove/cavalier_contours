@@ -173,8 +173,9 @@ where
         P: PlineSource<Num = T> + ?Sized,
     {
         // The view data was checked at construction with the epsilon it was constructed with
-        // (whether its end point is on top of its final offset vertex depends on it), which is not
-        // kept: here only what holds whatever it was.
+        // (whether its end point is on top of its final offset vertex, and how near its start and
+        // end points are to their segments, depend on it), which is not kept: here only what holds
+        // whatever it was.
         debug_assert_eq!(
             self.validate_for_source_eps(source, T::zero()),
             ViewDataValidation::IsValid
@@ -632,7 +633,11 @@ where
     /// of the final offset vertex using `pos_equal_eps`, the epsilon the view data was constructed
     /// with (the constructors only rule out an end point within `pos_equal_eps` of that vertex, so
     /// a smaller `pos_equal_eps` than [`PlineViewData::validate_for_source`]'s fixed one makes
-    /// valid view data that would fail that check). A `pos_equal_eps` of zero skips that check.
+    /// valid view data that would fail that check). The start and end points are checked to lie on
+    /// their segments within the larger of `pos_equal_eps` and the fixed on-segment epsilon: an
+    /// intersect found at `pos_equal_eps` may be up to that far off one of its two segments (where
+    /// two segments run within it of each other). A `pos_equal_eps` of zero skips the checks that
+    /// depend on it (the end point not on the final offset vertex, the points on their segments).
     #[doc(hidden)]
     pub fn validate_for_source_eps<P>(&self, source: &P, pos_equal_eps: T) -> ViewDataValidation<T>
     where
@@ -651,8 +656,11 @@ where
 
         let validation_eps = T::from(Self::VALIDATION_EPS).unwrap();
 
+        let on_seg_eps = num_traits::real::Real::max(
+            T::from(Self::VALIDATION_POINT_ON_SEG_EPS).unwrap(),
+            pos_equal_eps,
+        );
         let point_is_on_segment = |seg_index, point: Vector2<T>| {
-            let on_seg_eps = T::from(Self::VALIDATION_POINT_ON_SEG_EPS).unwrap();
             let v1 = source.at(seg_index);
             let v2 = source.at(source.next_wrapping_index(seg_index));
             if point.fuzzy_eq_eps(v1.pos(), on_seg_eps) || point.fuzzy_eq_eps(v2.pos(), on_seg_eps)
@@ -663,7 +671,8 @@ where
             closest_point.fuzzy_eq_eps(point, on_seg_eps)
         };
         // check that updated start lies on the source polyline according to start index segment
-        if !point_is_on_segment(self.start_index, self.updated_start.pos()) {
+        let check_on_segment = pos_equal_eps != T::zero();
+        if check_on_segment && !point_is_on_segment(self.start_index, self.updated_start.pos()) {
             return ViewDataValidation::UpdatedStartNotOnSegment {
                 start_point: self.updated_start.pos(),
             };
@@ -671,7 +680,7 @@ where
 
         // check that end point lies on the source polyline according to end index segment
         let end_index = source.fwd_wrapping_index(self.start_index, self.end_index_offset);
-        if !point_is_on_segment(end_index, self.end_point) {
+        if check_on_segment && !point_is_on_segment(end_index, self.end_point) {
             return ViewDataValidation::EndPointNotOnSegment {
                 end_point: self.end_point,
             };

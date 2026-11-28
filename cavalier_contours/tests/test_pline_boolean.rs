@@ -1183,3 +1183,71 @@ fn two_oblongs_in_line_about_one_end_with_keep_end_intersects() {
         });
     }
 }
+
+#[test]
+fn rectangles_an_edge_of_one_just_outside_the_others_within_a_large_epsilon() {
+    // a long rectangle and a tall one across its end, the tall one's left edge 0.093 outside the
+    // long one's left edge, at epsilon 0.2: the two edges run within epsilon of each other, and
+    // intersects found on the tall one's edge are 0.093 off the long one's, more than the view
+    // data's fixed on-segment epsilon (1e-3; a debug check failed) but within epsilon
+    let eps = 0.2;
+    let poly = |pts: &[(f64, f64)]| {
+        let mut p = Polyline::new_closed();
+        for &(x, y) in pts {
+            p.add(x, y, 0.0);
+        }
+        p
+    };
+    let long = poly(&[
+        (0.0, 0.0),
+        (0.0, -38.09999999999991),
+        (4933.950000000003, -38.09999999999991),
+        (4933.950000000003, 0.0),
+    ]);
+    let tall = poly(&[
+        (114.20703612679966, -3067.0499999999997),
+        (114.20703612679966, 590.5500000000006),
+        (-0.09271523178811203, 590.5500000000006),
+        (-0.09271523178811203, -3067.0499999999997),
+    ]);
+    let area = |res: &BooleanResult<Polyline>| -> f64 {
+        res.pos_plines.iter().map(|p| p.pline.area().abs()).sum()
+    };
+    let (long_area, tall_area) = (long.area().abs(), tall.area().abs());
+    // where both are: the long one's end up to the tall one's right edge
+    let both = 114.20703612679966 * 38.09999999999991;
+    // (edges within epsilon of each other are taken as one: the area to epsilon times a perimeter)
+    let area_eps = (long.path_length() + tall.path_length()) * eps;
+    let options = [
+        PlineBooleanOptions {
+            pos_equal_eps: eps,
+            ..Default::default()
+        },
+        PlineBooleanOptions {
+            pos_equal_eps: eps,
+            parallel_test: ParallelTest::EndDistance,
+            keep_end_intersects: true,
+            ..Default::default()
+        },
+    ];
+    let test_set1 = ModifiedPlineSet::new(&long, true, true);
+    let test_set2 = ModifiedPlineSet::new(&tall, true, true);
+    for o in &options {
+        test_set1.accept_closure(&mut |long, state1| {
+            test_set2.accept_closure(&mut |tall, state2| {
+                for (op, want) in [
+                    (BooleanOp::And, both),
+                    (BooleanOp::Or, long_area + tall_area - both),
+                    (BooleanOp::Not, long_area - both),
+                ] {
+                    let r = long.boolean_opt(&tall, op, o);
+                    assert!(
+                        (area(&r) - want).abs() < area_eps,
+                        "{op:?} {} want {want} state1: {state1:?} state2: {state2:?}",
+                        area(&r)
+                    );
+                }
+            });
+        });
+    }
+}
