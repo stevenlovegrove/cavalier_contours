@@ -1412,3 +1412,61 @@ fn short_chords_nearly_in_line_by_end_distance() {
     };
     assert_eq!(self_intersect_counts(&pline, &end_distance), (0, 0));
 }
+
+#[test]
+fn global_self_intersect_near_both_ends_kept_by_keep_end_intersects() {
+    // an open polyline whose segments 0 (ending at the origin) and 5 (ending at Q) cross within
+    // epsilon of both their ends: skipped there, as found again by the segments after them, which
+    // turn so that none of their pairs finds it
+    use cavalier_contours::core::Control;
+    use cavalier_contours::polyline::{
+        PlineIntersect, PlineSelfIntersectOptions, SelfIntersectsInclude,
+    };
+    let eps = 1e-6;
+    let a0 = (-0.9091029500131826, -0.4165715140012921);
+    let a2 = (0.7562686330364067, -0.6542612281690281);
+    let b0 = (0.4758803500724286, -0.8795099838459862);
+    let q = (-1.0193316945626426e-6, 6.063008729479021e-7);
+    let b2 = (-0.07800093371674487, 0.9969539719885188);
+    let crossing = (-5.539379056559409e-7, -2.5382686528346884e-7);
+    let mut pline = Polyline::new();
+    for (x, y) in [
+        a0,
+        (0.0, 0.0),
+        a2,
+        (a2.0 * 10.0, a2.1 * 10.0),
+        (b0.0 * 10.0 + 0.5, b0.1 * 10.0 + 0.5),
+        b0,
+        q,
+        b2,
+        (b2.0 * 10.0, b2.1 * 10.0),
+    ] {
+        pline.add(x, y, 0.0);
+    }
+    let found = |keep_end_intersects: bool| {
+        let mut found = vec![];
+        pline.visit_self_intersects_opt(
+            &mut |intr: PlineIntersect<f64>| {
+                if let PlineIntersect::Basic(b) = intr {
+                    found.push(b);
+                }
+                Control::<()>::Continue
+            },
+            &PlineSelfIntersectOptions {
+                pos_equal_eps: eps,
+                include: SelfIntersectsInclude::Global,
+                keep_end_intersects,
+                ..Default::default()
+            },
+        );
+        found
+    };
+    assert!(found(false).is_empty());
+    let kept = found(true);
+    assert_eq!(kept.len(), 1);
+    // as at the start of the segments after them
+    assert_eq!((kept[0].start_index1, kept[0].start_index2), (1, 6));
+    assert!(
+        (kept[0].point.x - crossing.0).abs() < eps && (kept[0].point.y - crossing.1).abs() < eps
+    );
+}

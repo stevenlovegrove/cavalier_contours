@@ -1412,6 +1412,7 @@ pub trait PlineSource {
                 visitor,
                 options.pos_equal_eps,
                 options.parallel_test,
+                options.keep_end_intersects,
             );
         }
 
@@ -1429,6 +1430,7 @@ pub trait PlineSource {
             visitor,
             options.pos_equal_eps,
             options.parallel_test,
+            options.keep_end_intersects,
         )
     }
 

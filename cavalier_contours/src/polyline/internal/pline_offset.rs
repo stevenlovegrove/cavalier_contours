@@ -1023,6 +1023,7 @@ fn collect_self_intersection_topology<P, T, F>(
         &mut visitor,
         pos_equal_eps,
         parallel_test,
+        false,
     );
 }
 

@@ -383,6 +383,12 @@ where
     /// default, [`ParallelTest::PerpDot`], is the original test; [`ParallelTest::EndDistance`]
     /// compares distances with `pos_equal_eps`, so it holds at any scale.
     pub parallel_test: ParallelTest,
+    /// If true then a global self intersect within `pos_equal_eps` of both segments' end points
+    /// that no pair of them and the segments after them finds within a few `pos_equal_eps` of it
+    /// is kept, as at the start of the segments after them (see
+    /// [`FindIntersectsOptions::keep_end_intersects`]); where those run within a few epsilon of
+    /// each other it may be visited twice. False by default, the original behavior.
+    pub keep_end_intersects: bool,
 }
 
 impl<T> PlineSelfIntersectOptions<'_, T>
@@ -397,6 +403,7 @@ where
             pos_equal_eps: T::from(1e-5).unwrap(),
             include: SelfIntersectsInclude::All,
             parallel_test: ParallelTest::PerpDot,
+            keep_end_intersects: false,
         }
     }
 }

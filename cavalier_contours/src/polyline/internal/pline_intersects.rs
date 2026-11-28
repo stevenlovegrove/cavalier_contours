@@ -157,12 +157,18 @@ where
 ///
 /// The visitor resolves and filters the outer spatial-index item before its query, then resolves
 /// and filters each query hit before the detailed intersection test.
+///
+/// An intersect within `pos_equal_eps` of both segments' end points is skipped, as found again by
+/// the segments after them; with `keep_end_intersects` one that no pair of those segments found
+/// there is visited after all the others, as at the start of the segments after them (see
+/// [`FindIntersectsOptions::keep_end_intersects`](crate::polyline::FindIntersectsOptions)).
 pub fn visit_global_self_intersects<P, T, C, V>(
     polyline: &P,
     aabb_index: &StaticAABB2DIndex<T>,
     visitor: &mut V,
     pos_equal_eps: T,
     parallel_test: ParallelTest,
+    keep_end_intersects: bool,
 ) -> C
 where
     P: PlineSource<Num = T> + ?Sized,
@@ -177,6 +183,10 @@ where
     }
 
     let mut query_stack = Vec::with_capacity(8);
+    // (with keep_end_intersects: intersects skipped at both segments' ends, by the segment pair,
+    // and the points visited by each pair)
+    let mut skipped_at_end: Vec<(usize, usize, Vector2<T>)> = Vec::new();
+    let mut visited: HashMap<(usize, usize), SmallVec<[Vector2<T>; 2]>> = HashMap::new();
 
     // iterate all segment bounding boxes in the spatial index querying itself to test for self
     // intersects
@@ -211,12 +221,20 @@ where
             }
             let u1 = polyline.at(hit_i);
             let u2 = polyline.at(hit_j);
-            let skip_intr_at_end = |intr: Vector2<T>| -> bool {
+            let mut skip_intr_at_end = |intr: Vector2<T>| -> bool {
                 // skip intersect if it is at end point of either pline segment since it will be
                 // found again by another segment with the intersect at its start point (this is
                 // true even for an open polyline since we're finding self intersects)
-                v2.pos().fuzzy_eq_eps(intr, pos_equal_eps)
-                    && u2.pos().fuzzy_eq_eps(intr, pos_equal_eps)
+                let skip = v2.pos().fuzzy_eq_eps(intr, pos_equal_eps)
+                    && u2.pos().fuzzy_eq_eps(intr, pos_equal_eps);
+                if keep_end_intersects {
+                    if skip {
+                        skipped_at_end.push((i, hit_i, intr));
+                    } else {
+                        visited.entry((i, hit_i)).or_default().push(intr);
+                    }
+                }
+                skip
             };
 
             match pline_seg_intr_opt(v1, v2, u1, u2, pos_equal_eps, parallel_test) {
@@ -277,6 +295,43 @@ where
 
         if cf.should_break() {
             break;
+        }
+    }
+
+    if keep_end_intersects && !cf.should_break() {
+        // each skipped intersect that none of the pairs of the two segments and the segments after
+        // them visited there, visited as at the start of the segments after them
+        // (the same intersect where a pair of these segments visited one within a few epsilon of
+        // it: it is within epsilon of both ends, and theirs within epsilon of their segments)
+        let near_eps = T::from(4.0).unwrap() * pos_equal_eps;
+        let pair = |a: usize, b: usize| (a.min(b), a.max(b));
+        for (i, hit_i, point) in skipped_at_end {
+            let (j, hit_j) = (
+                polyline.next_wrapping_index(i),
+                polyline.next_wrapping_index(hit_i),
+            );
+            let found = [pair(j, hit_j), pair(j, hit_i), pair(i, hit_j)]
+                .iter()
+                .any(|k| {
+                    visited.get(k).is_some_and(|points| {
+                        points.iter().any(|p| p.fuzzy_eq_eps(point, near_eps))
+                    })
+                });
+            // (the segments after them adjacent, or one of them past an open polyline's end:
+            // not a pair of segments)
+            let adjacent = j == hit_j
+                || polyline.next_wrapping_index(j) == hit_j
+                || polyline.next_wrapping_index(hit_j) == j;
+            let past_end = !polyline.is_closed() && (j == vc - 1 || hit_j == vc - 1);
+            if found || adjacent || past_end {
+                continue;
+            }
+            let (a, b) = pair(j, hit_j);
+            visited.entry((a, b)).or_default().push(point);
+            cf = visitor.visit(PlineIntersect::Basic(PlineBasicIntersect::new(a, b, point)));
+            if cf.should_break() {
+                break;
+            }
         }
     }
 
@@ -348,6 +403,7 @@ where
         &mut visitor,
         pos_equal_eps,
         ParallelTest::PerpDot,
+        false,
     );
 
     visitor.intrs
@@ -383,6 +439,7 @@ where
         &mut visitor,
         pos_equal_eps,
         ParallelTest::PerpDot,
+        false,
     );
 
     visitor.intrs
@@ -1291,6 +1348,7 @@ mod global_self_intersect_tests {
             &mut visitor,
             T::from(1e-5).unwrap(),
             ParallelTest::PerpDot,
+            false,
         );
 
         PlineIntersectsCollection::new(intrs, overlapping_intrs)
@@ -1384,7 +1442,14 @@ mod global_self_intersect_tests {
             },
         };
 
-        visit_global_self_intersects(&pline, &index, &mut visitor, 1e-5, ParallelTest::PerpDot);
+        visit_global_self_intersects(
+            &pline,
+            &index,
+            &mut visitor,
+            1e-5,
+            ParallelTest::PerpDot,
+            false,
+        );
 
         assert!(visitor.intrs.is_empty());
     }
