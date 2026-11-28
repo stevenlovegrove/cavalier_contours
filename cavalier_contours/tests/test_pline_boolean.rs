@@ -1367,8 +1367,15 @@ fn a_line_along_an_arc_split_between_one_and_two_epsilon_from_a_crossing_by_coin
         p
     };
     let area = |res: &BooleanResult<Polyline>| -> f64 {
-        res.pos_plines.iter().map(|p| p.pline.area().abs()).sum::<f64>()
-            - res.neg_plines.iter().map(|p| p.pline.area().abs()).sum::<f64>()
+        res.pos_plines
+            .iter()
+            .map(|p| p.pline.area().abs())
+            .sum::<f64>()
+            - res
+                .neg_plines
+                .iter()
+                .map(|p| p.pline.area().abs())
+                .sum::<f64>()
     };
     let options = PlineBooleanOptions {
         pos_equal_eps: eps,
@@ -1381,7 +1388,12 @@ fn a_line_along_an_arc_split_between_one_and_two_epsilon_from_a_crossing_by_coin
     let quarter = |a0: f64, a1: f64| ((a1 - a0) / 4.0).tan();
     for drop in [3e-6f64, 5e-6, 8e-6] {
         let y0 = 1.0 - drop;
-        let rect = poly(&[(-0.5, y0, 0.0), (0.5, y0, 0.0), (0.5, 2.0, 0.0), (-0.5, 2.0, 0.0)]);
+        let rect = poly(&[
+            (-0.5, y0, 0.0),
+            (0.5, y0, 0.0),
+            (0.5, 2.0, 0.0),
+            (-0.5, 2.0, 0.0),
+        ]);
         let crossing = y0.atan2((2.0 * drop - drop * drop).sqrt());
         for along in [1.2 * eps, 1.5 * eps, 1.8 * eps] {
             for t in [crossing + along, std::f64::consts::PI - crossing - along] {
@@ -1392,8 +1404,14 @@ fn a_line_along_an_arc_split_between_one_and_two_epsilon_from_a_crossing_by_coin
                 ]);
                 for op in [BooleanOp::Or, BooleanOp::And, BooleanOp::Not] {
                     for (whole, cut) in [
-                        (rect.boolean_opt(&circle, op, &options), rect.boolean_opt(&split, op, &options)),
-                        (circle.boolean_opt(&rect, op, &options), split.boolean_opt(&rect, op, &options)),
+                        (
+                            rect.boolean_opt(&circle, op, &options),
+                            rect.boolean_opt(&split, op, &options),
+                        ),
+                        (
+                            circle.boolean_opt(&rect, op, &options),
+                            split.boolean_opt(&rect, op, &options),
+                        ),
                     ] {
                         assert!(
                             (area(&whole) - area(&cut)).abs() < 1e-9,
@@ -1406,9 +1424,15 @@ fn a_line_along_an_arc_split_between_one_and_two_epsilon_from_a_crossing_by_coin
                 // (the differences, by area: the rectangle less the lens where both are, and the
                 // circle likewise)
                 let lens = 2e-8;
-                assert!((area(&rect.boolean_opt(&split, BooleanOp::Not, &options)) - (1.0 + drop)).abs() < lens);
                 assert!(
-                    (area(&split.boolean_opt(&rect, BooleanOp::Not, &options)) - std::f64::consts::PI).abs()
+                    (area(&rect.boolean_opt(&split, BooleanOp::Not, &options)) - (1.0 + drop))
+                        .abs()
+                        < lens
+                );
+                assert!(
+                    (area(&split.boolean_opt(&rect, BooleanOp::Not, &options))
+                        - std::f64::consts::PI)
+                        .abs()
                         < lens
                 );
             }

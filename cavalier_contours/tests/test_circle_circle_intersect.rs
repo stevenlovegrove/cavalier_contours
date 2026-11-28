@@ -163,7 +163,10 @@ fn a_tangent_within_epsilon_of_touching_is_on_both_circles() {
     else {
         panic!("expected a tangent");
     };
-    assert!((point - Vector2::new(1.0 + 2.5e-6, 0.0)).length() < 1e-12, "{point:?}");
+    assert!(
+        (point - Vector2::new(1.0 + 2.5e-6, 0.0)).length() < 1e-12,
+        "{point:?}"
+    );
 }
 
 // KNOWN, not mended: where two circles lie within epsilon of each other along a stretch (nearly one
