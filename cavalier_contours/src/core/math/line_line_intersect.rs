@@ -115,7 +115,7 @@ pub enum ParallelTest {
     /// `epsilon` of 1e-6), and much longer ones not at small angles. This is the original test.
     #[default]
     PerpDot,
-    /// Collinear where both ends of the shorter segment are within `epsilon` of the longer's line
+    /// Collinear where both ends of the shorter segment are less than `epsilon` from the longer's line
     /// (distances compared against a distance, so the same at any scale); otherwise their
     /// intersect is found as for segments that are not parallel (an intersect beyond either is a
     /// [`LineLineIntr::FalseIntersect`]), and exactly parallel segments that are not collinear do
@@ -307,7 +307,7 @@ where
             (v1, v2, u1, seg1_length)
         };
         let d = p1 - p0;
-        if (d.perp_dot(point - p0) / length).abs() > eps {
+        if !(d.perp_dot(point - p0) / length).fuzzy_eq_zero_eps(eps) {
             return NoIntersect;
         }
         let t = d.dot(point - p0) / (length * length);
@@ -329,11 +329,11 @@ where
 
     // collinear where the shorter segment's ends are both within epsilon of the longer's line
     let collinear = if seg1_length >= seg2_length {
-        (v.perp_dot(u1 - v1) / seg1_length).abs() <= eps
-            && (v.perp_dot(u2 - v1) / seg1_length).abs() <= eps
+        (v.perp_dot(u1 - v1) / seg1_length).fuzzy_eq_zero_eps(eps)
+            && (v.perp_dot(u2 - v1) / seg1_length).fuzzy_eq_zero_eps(eps)
     } else {
-        (u.perp_dot(v1 - u1) / seg2_length).abs() <= eps
-            && (u.perp_dot(v2 - u1) / seg2_length).abs() <= eps
+        (u.perp_dot(v1 - u1) / seg2_length).fuzzy_eq_zero_eps(eps)
+            && (u.perp_dot(v2 - u1) / seg2_length).fuzzy_eq_zero_eps(eps)
     };
 
     if !collinear {
