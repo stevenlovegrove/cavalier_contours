@@ -102,3 +102,46 @@ fn overlapping() {
     let result = circle_circle_intr(r1, c1, r2, c2, 1e-5);
     assert_case_eq!(result, Overlapping::<f64>);
 }
+
+#[test]
+fn nearly_one_circle_crossing_where_their_centers_are_little_more_apart_than_their_radii_differ() {
+    // circles of nearly one radius, their centers 2.05e-5 apart and their radii 1.06e-5 apart, at
+    // epsilon 1e-5: they cross at two points far apart (a good part of the radius either side of
+    // the line of centers), and are apart only where more than epsilon apart (one within the other
+    // as circles outside each other), a tangent within epsilon of touching
+    let (r1, r2) = (0.2806435f64, 0.2806329f64);
+    let c1 = Vector2::new(100.0, -60.0);
+    let c2 = Vector2::new(100.0 - 3.8e-6, -60.0 + 2.0112e-5);
+    let TwoIntersects { point1, point2 } = circle_circle_intr(r1, c1, r2, c2, 1e-5) else {
+        panic!("expected two intersects");
+    };
+    for p in [point1, point2] {
+        assert!(((p - c1).length() - r1).abs() < 1e-12, "{p:?}");
+        assert!(((p - c2).length() - r2).abs() < 1e-12, "{p:?}");
+    }
+    assert!((point1 - point2).length() > 0.3, "{point1:?} {point2:?}");
+    // one within the other (radii 5e-5 apart), less than epsilon from touching: a tangent; more
+    // than epsilon: apart
+    let r3 = r1 - 5e-5;
+    let near = Vector2::new(100.0, -60.0 + 5e-5 - 5e-6);
+    assert!(matches!(
+        circle_circle_intr(r1, c1, r3, near, 1e-5),
+        TangentIntersect { .. }
+    ));
+    let far = Vector2::new(100.0, -60.0 + 5e-5 - 2e-5);
+    assert!(matches!(
+        circle_circle_intr(r1, c1, r3, far, 1e-5),
+        NoIntersect
+    ));
+}
+
+// KNOWN, not mended: where two circles lie within epsilon of each other along a stretch (nearly one
+// circle, crossing at a very shallow angle), an arc's end within epsilon of the other arc there is
+// taken by the arc-arc intersect in place of a crossing, however far along the stretch the crossing
+// is, and the crossing is lost (an oblong less a via on its end, their circles 2e-5 apart, came out
+// the oblong whole). Keeping both breaks the case of two circles within epsilon all round, where the
+// substitution is right; choosing by whether the circles are within epsilon between the end and the
+// crossing keeps both cases' tests but loses the crossing along such a stretch again. The library's
+// model (crossing points, or overlaps of one circle) has no consistent answer for a stretch within
+// epsilon: the proper fix is a new overlap case, a stretch of two circles within epsilon taken as
+// overlapping, its ends the intersects.
