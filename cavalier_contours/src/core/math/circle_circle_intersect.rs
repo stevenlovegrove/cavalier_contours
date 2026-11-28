@@ -75,10 +75,11 @@ where
     let eps = epsilon;
 
     // One circle where they are within epsilon of each other all round: their farthest apart is
-    // their centers' distance and their radii's difference together. (Centers within epsilon and
-    // radii within it, as once taken, may be nearly twice it apart: an overlap's ends, one arc's
-    // ends, were that far off the other circle.)
-    if d + (radius1 - radius2).abs() <= eps {
+    // their centers' distance and their radii's difference together, strictly less than epsilon
+    // as the fuzzy comparisons are. (Centers within epsilon and radii within it, as once taken, may
+    // be nearly twice it apart: an overlap's ends, one arc's ends, were that far off the other
+    // circle.)
+    if d + (radius1 - radius2).abs() < eps {
         return Overlapping;
     }
     if d == T::zero() {
