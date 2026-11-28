@@ -1350,3 +1350,68 @@ fn two_round_ends_on_one_circle_turned_a_little_by_coincident_by_side() {
         });
     });
 }
+
+#[test]
+fn a_line_along_an_arc_split_between_one_and_two_epsilon_from_a_crossing_by_coincident_by_side() {
+    // a rectangle whose bottom side lies along the top of a unit circle, within epsilon of it for
+    // 6.3e-3 between where they cross; the circle's arc split at a vertex 1.2, 1.5 and 1.8 epsilon
+    // along from a crossing into that stretch. A piece that short is not found along the other
+    // polyline, and its midpoint is as near the other as the stretch: the slice it starts was
+    // judged by it, and each difference was nothing. Each answer is as with the arc whole.
+    let eps = 1e-5;
+    let poly = |pts: &[(f64, f64, f64)]| {
+        let mut p = Polyline::new_closed();
+        for &(x, y, bulge) in pts {
+            p.add(x, y, bulge);
+        }
+        p
+    };
+    let area = |res: &BooleanResult<Polyline>| -> f64 {
+        res.pos_plines.iter().map(|p| p.pline.area().abs()).sum::<f64>()
+            - res.neg_plines.iter().map(|p| p.pline.area().abs()).sum::<f64>()
+    };
+    let options = PlineBooleanOptions {
+        pos_equal_eps: eps,
+        parallel_test: ParallelTest::EndDistance,
+        keep_end_intersects: true,
+        coincident_by_side: true,
+        ..Default::default()
+    };
+    let circle = poly(&[(1.0, 0.0, 1.0), (-1.0, 0.0, 1.0)]);
+    let quarter = |a0: f64, a1: f64| ((a1 - a0) / 4.0).tan();
+    for drop in [3e-6f64, 5e-6, 8e-6] {
+        let y0 = 1.0 - drop;
+        let rect = poly(&[(-0.5, y0, 0.0), (0.5, y0, 0.0), (0.5, 2.0, 0.0), (-0.5, 2.0, 0.0)]);
+        let crossing = y0.atan2((2.0 * drop - drop * drop).sqrt());
+        for along in [1.2 * eps, 1.5 * eps, 1.8 * eps] {
+            for t in [crossing + along, std::f64::consts::PI - crossing - along] {
+                let split = poly(&[
+                    (1.0, 0.0, quarter(0.0, t)),
+                    (t.cos(), t.sin(), quarter(t, std::f64::consts::PI)),
+                    (-1.0, 0.0, 1.0),
+                ]);
+                for op in [BooleanOp::Or, BooleanOp::And, BooleanOp::Not] {
+                    for (whole, cut) in [
+                        (rect.boolean_opt(&circle, op, &options), rect.boolean_opt(&split, op, &options)),
+                        (circle.boolean_opt(&rect, op, &options), split.boolean_opt(&rect, op, &options)),
+                    ] {
+                        assert!(
+                            (area(&whole) - area(&cut)).abs() < 1e-9,
+                            "{drop:e} {along:e} {t} {op:?}: {} {}",
+                            area(&whole),
+                            area(&cut)
+                        );
+                    }
+                }
+                // (the differences, by area: the rectangle less the lens where both are, and the
+                // circle likewise)
+                let lens = 2e-8;
+                assert!((area(&rect.boolean_opt(&split, BooleanOp::Not, &options)) - (1.0 + drop)).abs() < lens);
+                assert!(
+                    (area(&split.boolean_opt(&rect, BooleanOp::Not, &options)) - std::f64::consts::PI).abs()
+                        < lens
+                );
+            }
+        }
+    }
+}

@@ -536,6 +536,9 @@ where
         Along::new(pline1, pline1_aabb_index),
         Along::new(pline2, None),
     );
+    // (pieces no longer than twice epsilon passed over in judging a slice, which `lies_along` never
+    // finds along)
+    let short = coincident_by_side.then(|| pos_equal_eps + pos_equal_eps);
     let along_pline1 =
         |piece: SlicePiece<T>| coincident_by_side && other1.lies_along(piece, pos_equal_eps);
     let along_pline2 =
@@ -558,7 +561,7 @@ where
     // piece is in pline2 or not, and of pline2 discarded (pline1's slice along it is kept where one
     // is)
     let mut pline1_pred = |pieces: &mut dyn Iterator<Item = SlicePiece<T>>| -> bool {
-        match judged(pieces, &along_pline2) {
+        match judged(pieces, &along_pline2, short) {
             Judged::Empty => false,
             Judged::Off(off) => match mode {
                 PruneMode::Union | PruneMode::FirstMinusSecond => !point_in_pline2(off.midpoint),
@@ -593,7 +596,7 @@ where
     let pline2_start = slices_remaining.len();
 
     let mut pline2_pred = |pieces: &mut dyn Iterator<Item = SlicePiece<T>>| -> bool {
-        match judged(pieces, &along_pline1) {
+        match judged(pieces, &along_pline1, short) {
             Judged::Empty | Judged::AllAlong(_) => false,
             Judged::Off(off) => match mode {
                 PruneMode::Union | PruneMode::SecondMinusFirst => !point_in_pline1(off.midpoint),
@@ -659,32 +662,43 @@ where
     }
 }
 /// How a slice is judged: by its first piece not along the other polyline, or, all along it, by its
-/// first piece
+/// first piece along it
 enum Judged<T> {
     Empty,
     Off(SlicePiece<T>),
     AllAlong(SlicePiece<T>),
 }
 
+/// How a slice is judged by its pieces. Where `short` is given (`coincident_by_side`), a piece no
+/// longer than it is passed over: too short to be found along the other polyline, and as near it at
+/// its midpoint as a piece along it, so it cannot say which side of the other the slice is (a slice
+/// along the other, its first piece the 1.5 epsilon from a crossing to a vertex, was judged by that
+/// piece's midpoint, and both copies of it dropped). A slice of short pieces only is judged by its
+/// first, as without `short`.
 fn judged<T>(
     pieces: &mut dyn Iterator<Item = SlicePiece<T>>,
     along: &dyn Fn(SlicePiece<T>) -> bool,
+    short: Option<T>,
 ) -> Judged<T>
 where
     T: Real,
 {
-    let Some(first) = pieces.next() else {
-        return Judged::Empty;
-    };
-    if !along(first) {
-        return Judged::Off(first);
-    }
+    let (mut first, mut first_along) = (None, None);
     for piece in pieces {
+        first.get_or_insert(piece);
+        if short.is_some_and(|s| piece.direction.length() <= s) {
+            continue;
+        }
         if !along(piece) {
             return Judged::Off(piece);
         }
+        first_along.get_or_insert(piece);
     }
-    Judged::AllAlong(first)
+    match (first_along, first) {
+        (Some(piece), _) => Judged::AllAlong(piece),
+        (None, Some(piece)) => Judged::Off(piece),
+        (None, None) => Judged::Empty,
+    }
 }
 
 /// A polyline asked whether pieces of the other's slices lie along it: its spatial index (given,
