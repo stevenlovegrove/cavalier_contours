@@ -1,4 +1,5 @@
 use cavalier_contours::{
+    core::math::ParallelTest,
     pline_closed,
     polyline::{
         BooleanOp, BooleanPlineSlice, BooleanResult, PlineCreation, PlineSource, PlineSourceMut,
@@ -542,8 +543,14 @@ fn build_scene_state(
             if show_pruned_slices && let Some(prune_mode) = mode.prune_mode() {
                 let result = pline1.boolean(pline2, op);
                 let pline1_aabb_index = pline1.create_approx_aabb_index();
-                let boolean_info =
-                    process_for_boolean(pline1, pline2, &pline1_aabb_index, pos_equal_eps);
+                let boolean_info = process_for_boolean(
+                    pline1,
+                    pline2,
+                    &pline1_aabb_index,
+                    pos_equal_eps,
+                    ParallelTest::PerpDot,
+                    false,
+                );
 
                 let pruned_slices =
                     prune_slices(pline1, pline2, &boolean_info, prune_mode, pos_equal_eps);
@@ -559,8 +566,14 @@ fn build_scene_state(
         }
         Mode::Intersects => {
             let pline1_aabb_index = pline1.create_approx_aabb_index();
-            let boolean_info =
-                process_for_boolean(pline1, pline2, &pline1_aabb_index, pos_equal_eps);
+            let boolean_info = process_for_boolean(
+                pline1,
+                pline2,
+                &pline1_aabb_index,
+                pos_equal_eps,
+                ParallelTest::PerpDot,
+                false,
+            );
 
             let intersects = boolean_info
                 .intersects
@@ -581,8 +594,14 @@ fn build_scene_state(
         }
         Mode::Slices => {
             let pline1_aabb_index = pline1.create_approx_aabb_index();
-            let boolean_info =
-                process_for_boolean(pline1, pline2, &pline1_aabb_index, pos_equal_eps);
+            let boolean_info = process_for_boolean(
+                pline1,
+                pline2,
+                &pline1_aabb_index,
+                pos_equal_eps,
+                ParallelTest::PerpDot,
+                false,
+            );
 
             let mut pline1_slices = Vec::new();
             let mut pline2_slices = Vec::new();

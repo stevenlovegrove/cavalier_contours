@@ -125,6 +125,8 @@ impl cavc_pline_parallel_offset_o {
             handle_self_intersects: self.handle_self_intersects != 0,
             touching_loop_behavior,
             coincident_segment_behavior,
+            // (options the C interface does not carry: their defaults, the original behavior)
+            ..Default::default()
         })
     }
 }
@@ -236,6 +238,8 @@ impl cavc_pline_boolean_o {
             } else {
                 Some(self.collapsed_area_eps)
             },
+            // (options the C interface does not carry: their defaults, the original behavior)
+            ..Default::default()
         }
     }
 }
@@ -363,6 +367,8 @@ impl cavc_pline_self_intersect_o {
             aabb_index: pline_aabb_index,
             pos_equal_eps: self.pos_equal_eps,
             include: include_value,
+            // (options the C interface does not carry: their defaults, the original behavior)
+            ..Default::default()
         })
     }
 }
@@ -462,6 +468,8 @@ impl cavc_pline_contains_o {
         PlineContainsOptions {
             pline1_aabb_index,
             pos_equal_eps: self.pos_equal_eps,
+            // (options the C interface does not carry: their defaults, the original behavior)
+            ..Default::default()
         }
     }
 }
@@ -1961,6 +1969,8 @@ impl cavc_shape_offset_o {
             pos_equal_eps: self.pos_equal_eps,
             offset_dist_eps: self.offset_dist_eps,
             slice_join_eps: self.slice_join_eps,
+            // (options the C interface does not carry: their defaults, the original behavior)
+            ..Default::default()
         }
     }
 }

@@ -430,6 +430,7 @@ fn build_scene_state(
         &cw_offset_loops,
         &offset_loops_index,
         options.pos_equal_eps,
+        options.parallel_test,
     );
 
     // Convert offset loops to simple polylines for display purposes
