@@ -44,7 +44,7 @@ use crate::{
                 find_intersects, find_intersects_filtered, visit_global_self_intersects,
                 visit_local_self_intersects,
             },
-            raw_pline_offset::{RawOffsetResult, create_raw_offset},
+            raw_pline_offset::{RawOffsetResult, create_raw_offset_opt},
         },
         pline_seg_intr_opt, seg_arc_radius_and_center, seg_distance_is_greater_than,
         seg_fast_approx_bounding_box, seg_midpoint, seg_tangent_vector,
@@ -2112,15 +2112,24 @@ where
         &constructed_index
     };
 
-    let raw_offset: RawOffsetResult<O> = create_raw_offset(polyline, offset, options.pos_equal_eps);
+    let raw_offset: RawOffsetResult<O> = create_raw_offset_opt(
+        polyline,
+        offset,
+        options.pos_equal_eps,
+        options.parallel_test,
+    );
     if raw_offset.polyline.is_empty() {
         Vec::new()
     } else if polyline.is_closed() && !options.handle_self_intersects {
         let slices = slices_from_raw_offset(polyline, &raw_offset, index, offset, options);
         stitch_slices_together(&raw_offset.polyline, &slices, true, options)
     } else {
-        let dual_raw_offset: RawOffsetResult<O> =
-            create_raw_offset(polyline, -offset, options.pos_equal_eps);
+        let dual_raw_offset: RawOffsetResult<O> = create_raw_offset_opt(
+            polyline,
+            -offset,
+            options.pos_equal_eps,
+            options.parallel_test,
+        );
         let slices = slices_from_dual_raw_offsets(
             polyline,
             &raw_offset,

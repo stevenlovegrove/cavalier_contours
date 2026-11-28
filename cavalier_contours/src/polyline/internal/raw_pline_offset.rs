@@ -6,10 +6,10 @@
 use crate::{
     core::{
         math::{
-            CircleCircleIntr, LineCircleIntr, LineLineIntr, Vector2, angle, angle_from_bulge,
-            arc_sweep_extents, bulge_from_angle, circle_circle_intr, dist_squared,
-            line_circle_intr, line_line_intr, normalize_radians, parametric_from_point,
-            point_from_parametric,
+            CircleCircleIntr, LineCircleIntr, LineLineIntr, ParallelTest, Vector2, angle,
+            angle_from_bulge, arc_sweep_extents, bulge_from_angle, circle_circle_intr,
+            dist_squared, line_circle_intr, line_line_intr_opt, normalize_radians,
+            parametric_from_point, point_from_parametric,
         },
         traits::Real,
     },
@@ -266,6 +266,7 @@ where
     offset: T,
     connector_is_clockwise: bool,
     pos_equal_eps: T,
+    parallel_test: ParallelTest,
 }
 
 impl<'a, P, T, O> RawOffsetBuilder<'a, P, T, O>
@@ -274,7 +275,13 @@ where
     T: Real,
     O: PlineCreation<Num = T>,
 {
-    fn new(source: &'a P, raw_segments: Vec<RawOffsetSeg<T>>, offset: T, pos_equal_eps: T) -> Self {
+    fn new(
+        source: &'a P,
+        raw_segments: Vec<RawOffsetSeg<T>>,
+        offset: T,
+        pos_equal_eps: T,
+        parallel_test: ParallelTest,
+    ) -> Self {
         Self {
             source,
             polyline: O::with_capacity(source.vertex_count() + 1, false),
@@ -283,6 +290,7 @@ where
             offset,
             connector_is_clockwise: offset >= T::zero(),
             pos_equal_eps,
+            parallel_test,
         }
     }
 
@@ -457,12 +465,13 @@ where
         current: &RawOffsetLine<T>,
         next: &RawOffsetLine<T>,
     ) -> JoinBoundary<T> {
-        match line_line_intr(
+        match line_line_intr_opt(
             current.start,
             current.end,
             next.start,
             next.end,
             self.pos_equal_eps,
+            self.parallel_test,
         ) {
             LineLineIntr::NoIntersect | LineLineIntr::FalseIntersect { .. } => {
                 Self::line_connection_boundary(JoinClass::InvalidInnerGap, current.end, next.start)
@@ -990,7 +999,26 @@ where
 }
 
 /// Constructs raw offset geometry and marks locally invalid output segments.
+///
+/// Consecutive offset lines are joined judging them parallel by [`ParallelTest::PerpDot`], see
+/// [`create_raw_offset_opt`].
 pub fn create_raw_offset<P, T, O>(polyline: &P, offset: T, pos_equal_eps: T) -> RawOffsetResult<O>
+where
+    P: PlineSource<Num = T> + ?Sized,
+    T: Real,
+    O: PlineCreation<Num = T>,
+{
+    create_raw_offset_opt(polyline, offset, pos_equal_eps, ParallelTest::PerpDot)
+}
+
+/// Same as [`create_raw_offset`] but joining consecutive offset lines judging them parallel (and
+/// collinear) by `parallel_test`.
+pub fn create_raw_offset_opt<P, T, O>(
+    polyline: &P,
+    offset: T,
+    pos_equal_eps: T,
+    parallel_test: ParallelTest,
+) -> RawOffsetResult<O>
 where
     P: PlineSource<Num = T> + ?Sized,
     T: Real,
@@ -1017,7 +1045,13 @@ where
         return RawOffsetResult::empty();
     }
 
-    let builder = RawOffsetBuilder::<P, T, O>::new(polyline, raw_segments, offset, pos_equal_eps);
+    let builder = RawOffsetBuilder::<P, T, O>::new(
+        polyline,
+        raw_segments,
+        offset,
+        pos_equal_eps,
+        parallel_test,
+    );
     if polyline.is_closed() {
         builder.build_closed()
     } else {
@@ -1047,7 +1081,13 @@ mod tests {
 
     fn join_at(input: &Polyline, offset: f64, current_index: usize) -> JoinBoundary<f64> {
         let raw_segments = create_untrimmed_raw_offset_segs(input, offset);
-        let builder = RawOffsetBuilder::<_, _, Polyline>::new(input, raw_segments, offset, 1e-5);
+        let builder = RawOffsetBuilder::<_, _, Polyline>::new(
+            input,
+            raw_segments,
+            offset,
+            1e-5,
+            ParallelTest::PerpDot,
+        );
         builder.analyze_join(current_index, current_index + 1)
     }
 
@@ -1093,8 +1133,13 @@ mod tests {
         ] {
             let next = Vector2::new(sweep.cos(), sweep.sin());
             for offset in [-1.0, 1.0] {
-                let builder =
-                    RawOffsetBuilder::<_, _, Polyline>::new(&source, Vec::new(), offset, 1e-5);
+                let builder = RawOffsetBuilder::<_, _, Polyline>::new(
+                    &source,
+                    Vec::new(),
+                    offset,
+                    1e-5,
+                    ParallelTest::PerpDot,
+                );
                 let boundary = builder.arc_connection_boundary(
                     JoinClass::OuterRound,
                     Vector2::new(1.0, 0.0),
@@ -1182,7 +1227,13 @@ mod tests {
     fn near_collinear_corner_uses_normalized_angular_tolerance() {
         let source = open(&[(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (2.0, 1.0e-10, 0.0)]);
         let raw_segments = create_untrimmed_raw_offset_segs(&source, 1.0e6);
-        let builder = RawOffsetBuilder::<_, _, Polyline>::new(&source, raw_segments, 1.0e6, 1e-5);
+        let builder = RawOffsetBuilder::<_, _, Polyline>::new(
+            &source,
+            raw_segments,
+            1.0e6,
+            1e-5,
+            ParallelTest::PerpDot,
+        );
         assert_eq!(
             builder.analyze_join(0, 1).class,
             JoinClass::InvalidDegenerateGap
@@ -1217,7 +1268,13 @@ mod tests {
     fn inner_join_endpoint_tolerance_clamps_the_local_candidate() {
         let source = open(&[(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 1.0, 0.0)]);
         let raw_segments = create_untrimmed_raw_offset_segs(&source, 0.2);
-        let builder = RawOffsetBuilder::<_, _, Polyline>::new(&source, raw_segments, 0.2, 1e-5);
+        let builder = RawOffsetBuilder::<_, _, Polyline>::new(
+            &source,
+            raw_segments,
+            0.2,
+            1e-5,
+            ParallelTest::PerpDot,
+        );
         let current = RawOffsetLine {
             start: Vector2::new(0.0, 0.0),
             end: Vector2::new(1.0, 0.0),
@@ -1236,7 +1293,13 @@ mod tests {
     fn unusable_nearest_line_arc_candidate_does_not_select_farther_crossing() {
         let source = open(&[(0.0, 0.0, 0.0), (1.0, 0.0, 1.0), (2.0, 0.0, 0.0)]);
         let raw_segments = create_untrimmed_raw_offset_segs(&source, -0.2);
-        let builder = RawOffsetBuilder::<_, _, Polyline>::new(&source, raw_segments, -0.2, 1e-5);
+        let builder = RawOffsetBuilder::<_, _, Polyline>::new(
+            &source,
+            raw_segments,
+            -0.2,
+            1e-5,
+            ParallelTest::PerpDot,
+        );
         let line = RawOffsetLine {
             start: Vector2::new(0.5, 0.0),
             end: Vector2::new(2.0, 0.0),
@@ -1289,5 +1352,32 @@ mod tests {
             [3, 5]
         );
         assert!(!result.invalid_segments.contains(&true));
+    }
+    #[test]
+    fn short_lines_at_a_small_angle_joined_where_they_cross_by_end_distance() {
+        // Two lines 0.01 long turning left by 0.05 radians, offset 0.01 into the turn: the perp dot
+        // product of the offset lines' directions (5e-6) is within 1e-5, so ParallelTest::PerpDot
+        // takes them as collinear and joins them at the first's end, 2.5e-5 off the second's line
+        // (a debug assertion failing). Judged by ParallelTest::EndDistance, they are joined where
+        // they cross, on both.
+        let (eps, turn, length, offset) = (1e-5, 0.05f64, 0.01, 0.01);
+        let input = open(&[
+            (0.0, 0.0, 0.0),
+            (length, 0.0, 0.0),
+            (length * (1.0 + turn.cos()), length * turn.sin(), 0.0),
+        ]);
+        let result: RawOffsetResult<Polyline> =
+            create_raw_offset_opt(&input, offset, eps, ParallelTest::EndDistance);
+        assert!(!result.invalid_segments.contains(&true));
+        assert_eq!(result.polyline.vertex_count(), 3);
+        let join = result.polyline.at(1).pos();
+        // the first offset line is y = offset (offset to the left), the second its turned copy
+        let (s, c) = turn.sin_cos();
+        let first = (join.y - offset).abs();
+        let second = (-(join.x - length) * s + join.y * c - offset).abs();
+        assert!(
+            first < 1e-12 && second < 1e-12,
+            "{join:?}: {first:e} {second:e}"
+        );
     }
 }

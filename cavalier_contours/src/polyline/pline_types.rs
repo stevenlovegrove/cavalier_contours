@@ -87,7 +87,8 @@ where
     pub touching_loop_behavior: TouchingLoopBehavior,
     /// Controls whether spans that coincide with other raw offset spans are retained.
     pub coincident_segment_behavior: CoincidentSegmentBehavior,
-    /// How two line segments are judged parallel (and collinear) when intersecting the raw offset's segments with each
+    /// How two line segments are judged parallel (and collinear) when joining consecutive raw offset
+    /// segments, and when intersecting the raw offset's segments with each
     /// other and with the source polyline's. The default, [`ParallelTest::PerpDot`], is the original test; [`ParallelTest::EndDistance`]
     /// compares distances with `pos_equal_eps`, so it holds at any scale.
     pub parallel_test: ParallelTest,
