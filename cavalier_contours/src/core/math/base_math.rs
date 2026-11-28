@@ -343,15 +343,17 @@ where
 {
     // Dot product used to find angles
     // See: http://geomalgorithms.com/a02-_lines.html
+    // (The products are lengths squared: compared with nothing, not an epsilon, which at lengths
+    // much below one took every point of a segment 2.4e-5 long as nearest its start.)
     let v = p1 - p0;
     let w = point - p0;
     let c1 = w.dot(v);
-    if c1 < T::fuzzy_epsilon() {
+    if c1 <= T::zero() {
         return p0;
     }
 
     let c2 = v.length_squared();
-    if c2 < c1 + T::fuzzy_epsilon() {
+    if c2 <= c1 {
         return p1;
     }
 

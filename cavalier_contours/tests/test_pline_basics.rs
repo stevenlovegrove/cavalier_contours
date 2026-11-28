@@ -1470,3 +1470,26 @@ fn global_self_intersect_near_both_ends_kept_by_keep_end_intersects() {
         (kept[0].point.x - crossing.0).abs() < eps && (kept[0].point.y - crossing.1).abs() < eps
     );
 }
+
+#[test]
+fn closest_point_on_a_short_line_segment() {
+    // a segment 2.4e-5 long, a point in its middle 1e-9 off it: the dot products found the
+    // closest point by are lengths squared (about 1e-10), and compared with an absolute epsilon
+    // they took the start as nearest, 1.2e-5 away
+    use cavalier_contours::polyline::{PlineVertex, seg_closest_point};
+    let (v1, v2) = (
+        PlineVertex::new(146.5, -94.0, 0.0),
+        PlineVertex::new(146.5 - 1.67e-5, -94.0 - 1.67e-5, 0.0),
+    );
+    let mid = Vector2::new(
+        (v1.x + v2.x) / 2.0 + 1e-9 * 0.5f64.sqrt(),
+        (v1.y + v2.y) / 2.0 - 1e-9 * 0.5f64.sqrt(),
+    );
+    let closest = seg_closest_point(v1, v2, mid, 1e-5);
+    assert!((closest - mid).length() < 2e-9, "{closest:?}");
+    // and beyond its ends, its ends
+    let before = Vector2::new(v1.x + 1e-6, v1.y + 1e-6);
+    assert_fuzzy_eq!(seg_closest_point(v1, v2, before, 1e-5), v1.pos());
+    let after = Vector2::new(v2.x - 1e-6, v2.y - 1e-6);
+    assert_fuzzy_eq!(seg_closest_point(v1, v2, after, 1e-5), v2.pos());
+}
