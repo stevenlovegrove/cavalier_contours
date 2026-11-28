@@ -275,6 +275,35 @@ fn from_slice_points_off_segment_within_a_large_eps() {
 }
 
 #[test]
+fn from_slice_points_off_segment_checked_at_the_operations_epsilon() {
+    // The points are checked on their segments within the epsilon the view data was made with,
+    // with no floor of its own: at `pos_equal_eps` 1e-4, a start point 5e-5 off its segment is
+    // valid view data, and one 5e-4 off (within the fixed 1e-3 once taken as the least) is not.
+    let pos_equal_eps = 1e-4;
+    let pline = pline_closed![
+        (0.0, 0.0, 0.0),
+        (100.0, 0.0, 0.0),
+        (100.0, 10.0, 0.0),
+        (0.0, 10.0, 0.0)
+    ];
+    let end = Vector2::new(100.0, 5.0);
+    let near = Vector2::new(20.0, -5e-5);
+    let slice = PlineViewData::from_slice_points(&pline, near, 0, end, 1, pos_equal_eps).unwrap();
+    assert_eq!(
+        slice.validate_for_source_eps(&pline, pos_equal_eps),
+        cavalier_contours::polyline::ViewDataValidation::IsValid
+    );
+    let far = Vector2::new(20.0, -5e-4);
+    let slice = PlineViewData::from_slice_points(&pline, far, 0, end, 1, 1e-3).unwrap();
+    assert_eq!(
+        slice.validate_for_source_eps(&pline, pos_equal_eps),
+        cavalier_contours::polyline::ViewDataValidation::UpdatedStartNotOnSegment {
+            start_point: far
+        }
+    );
+}
+
+#[test]
 fn from_slice_points_multi_seg() {
     let pline = pline_closed![(0.0, 0.0, 1.0), (1.0, 0.0, 0.0), (1.0, 1.0, 0.0)];
     // complete polyline

@@ -621,12 +621,9 @@ where
     slices_remaining.reserve(2 * boolean_info.overlapping_slices.len());
 
     // add pline1 overlapping slices
-    slices_remaining.extend(
-        boolean_info
-            .overlapping_slices
-            .iter()
-            .map(|s| BooleanPlineSlice::from_overlapping(pline2, s, s.opposing_directions)),
-    );
+    slices_remaining.extend(boolean_info.overlapping_slices.iter().map(|s| {
+        BooleanPlineSlice::from_overlapping(pline2, s, s.opposing_directions, pos_equal_eps)
+    }));
 
     let pline2_overlapping = slices_remaining.len();
 
@@ -635,7 +632,7 @@ where
         boolean_info
             .overlapping_slices
             .iter()
-            .map(|s| BooleanPlineSlice::from_overlapping(pline2, s, false)),
+            .map(|s| BooleanPlineSlice::from_overlapping(pline2, s, false, pos_equal_eps)),
     );
 
     // Determine set_opposing_direction based on mode

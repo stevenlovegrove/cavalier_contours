@@ -613,10 +613,6 @@ where
     /// Epsilon value to be used by [`PlineViewData::validate_for_source`].
     const VALIDATION_EPS: f64 = 1e-5;
 
-    /// Epsilon value to be used by [`PlineViewData::validate_for_source`] when testing if positions
-    /// are fuzzy equal.
-    const VALIDATION_POINT_ON_SEG_EPS: f64 = 1e-3;
-
     /// Checks that this slice's properties are valid for the source polyline provided.
     ///
     /// This method is public only so tests and debugging tools can validate manually constructed
@@ -634,10 +630,10 @@ where
     /// with (the constructors only rule out an end point within `pos_equal_eps` of that vertex, so
     /// a smaller `pos_equal_eps` than [`PlineViewData::validate_for_source`]'s fixed one makes
     /// valid view data that would fail that check). The start and end points are checked to lie on
-    /// their segments within the larger of `pos_equal_eps` and the fixed on-segment epsilon: an
-    /// intersect found at `pos_equal_eps` may be up to that far off one of its two segments (where
-    /// two segments run within it of each other). A `pos_equal_eps` of zero skips the checks that
-    /// depend on it (the end point not on the final offset vertex, the points on their segments).
+    /// their segments within `pos_equal_eps` too: an intersect found at `pos_equal_eps` may be up to
+    /// that far off one of its two segments (where two segments run within it of each other), and
+    /// no farther. A `pos_equal_eps` of zero skips the checks that depend on it (the end point not
+    /// on the final offset vertex, the points on their segments).
     #[doc(hidden)]
     pub fn validate_for_source_eps<P>(&self, source: &P, pos_equal_eps: T) -> ViewDataValidation<T>
     where
@@ -656,10 +652,7 @@ where
 
         let validation_eps = T::from(Self::VALIDATION_EPS).unwrap();
 
-        let on_seg_eps = num_traits::real::Real::max(
-            T::from(Self::VALIDATION_POINT_ON_SEG_EPS).unwrap(),
-            pos_equal_eps,
-        );
+        let on_seg_eps = pos_equal_eps;
         let point_is_on_segment = |seg_index, point: Vector2<T>| {
             let v1 = source.at(seg_index);
             let v2 = source.at(source.next_wrapping_index(seg_index));

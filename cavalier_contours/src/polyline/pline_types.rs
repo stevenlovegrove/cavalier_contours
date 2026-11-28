@@ -787,12 +787,15 @@ where
         }
     }
 
+    /// A slice of `source` from an overlapping slice of it, `inverted` or not; its view data
+    /// checked (in debug builds) at `pos_equal_eps`, the epsilon of the operation that found it.
     #[inline]
     #[must_use]
     pub fn from_overlapping<P>(
         source: &P,
         overlapping_slice: &OverlappingSlice<T>,
         inverted: bool,
+        pos_equal_eps: T,
     ) -> Self
     where
         P: PlineSource<Num = T> + ?Sized,
@@ -810,7 +813,9 @@ where
             overlapping: true,
         };
         debug_assert_eq!(
-            result.view_data.validate_for_source(source),
+            result
+                .view_data
+                .validate_for_source_eps(source, pos_equal_eps),
             ViewDataValidation::IsValid
         );
         result
