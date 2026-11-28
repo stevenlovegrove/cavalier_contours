@@ -83,6 +83,7 @@ where
             handle_self_intersects: false,
             pos_equal_eps: options.pos_equal_eps,
             offset_dist_eps: options.offset_dist_eps,
+            parallel_test: options.parallel_test,
             ..Default::default()
         };
 
@@ -116,6 +117,10 @@ pub struct ShapeOffsetOptions<T> {
     /// Fuzzy comparison epsilon used for determining if two positions are equal when stitching
     /// polyline slices together.
     pub slice_join_eps: T,
+    /// How two line segments are judged parallel (and collinear) when intersecting offset
+    /// segments (see [`PlineOffsetOptions::parallel_test`]). The default,
+    /// [`ParallelTest::PerpDot`], is the original test.
+    pub parallel_test: ParallelTest,
 }
 
 impl<T> ShapeOffsetOptions<T>
@@ -129,6 +134,7 @@ where
             pos_equal_eps: T::from(1e-5).unwrap(),
             offset_dist_eps: T::from(1e-4).unwrap(),
             slice_join_eps: T::from(1e-4).unwrap(),
+            parallel_test: ParallelTest::PerpDot,
         }
     }
 }
@@ -214,6 +220,7 @@ where
             &cw_offset_loops,
             &offset_loops_index,
             options.pos_equal_eps,
+            options.parallel_test,
         );
 
         let slices_data = self.create_valid_slices_from_intersects(
@@ -364,6 +371,7 @@ where
         cw_offset_loops: &[OffsetLoop<T>],
         offset_loops_index: &StaticAABB2DIndex<T>,
         pos_equal_eps: T,
+        parallel_test: ParallelTest,
     ) -> Vec<SlicePointSet<T>> {
         let offset_loop_count = ccw_offset_loops.len() + cw_offset_loops.len();
         let mut slice_point_sets = Vec::new();
@@ -401,7 +409,7 @@ where
                 let intrs_opts = FindIntersectsOptions {
                     pline1_aabb_index: Some(spatial_idx1),
                     pos_equal_eps,
-                    parallel_test: ParallelTest::PerpDot,
+                    parallel_test,
                     keep_end_intersects: false,
                 };
 

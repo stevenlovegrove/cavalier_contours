@@ -2125,3 +2125,83 @@ fn coincident_discard_does_not_remove_a_point_only_tangent() {
     assert_eq!(result[0].vertex_count(), 9);
     assert!(result[0].scan_for_self_intersect());
 }
+
+#[test]
+fn short_chords_nearly_in_line_offset_by_end_distance() {
+    // a screw's section, its thread's flank drawn as chords about 0.014 long each turning from the
+    // last by about 0.003 radians, offset by small distances at an epsilon of 1e-6: with
+    // ParallelTest::PerpDot the chords' raw offsets are taken as overlapping (the offset outward
+    // by 1e-4 is a loop of no area, and the debug checks of its slices fail); with EndDistance each
+    // offset's area is the polygon's moved by the distance along its perimeter, within the corners'
+    // share (of the order of the distance squared at each corner)
+    use cavalier_contours::{core::math::ParallelTest, polyline::PlineSourceMut};
+    let pts: [(f64, f64); 41] = [
+        (-1.0, -2.8867513459481295),
+        (-1.0, 5.7735026918962555),
+        (-7.0, 5.773502691896256),
+        (-7.0, 3.101688068151763),
+        (-11.0, 3.101688068151763),
+        (-11.0, 1.9402879146871255),
+        (-11.000707340890456, 1.9260540081378037),
+        (-11.001367190808166, 1.911850206816992),
+        (-11.00197979013582, 1.8976755639239817),
+        (-11.002545371274639, 1.8835291400409826),
+        (-11.003064158734682, 1.8694100028739755),
+        (-11.003536369221823, 1.8553172269974005),
+        (-11.003962211721392, 1.8412498936025903),
+        (-11.004341887578612, 1.8272070902498083),
+        (-11.004675590575836, 1.8131879106237272),
+        (-11.004963507006664, 1.79919145429216),
+        (-11.005205815747003, 1.7852168264679429),
+        (-11.005402688323086, 1.7712631377738646),
+        (-11.00555428897654, 1.7573295040104782),
+        (-11.005660774726527, 1.7434150459266204),
+        (-11.005722295428992, 1.7295188889925501),
+        (-11.005738993833086, 1.7156401631756122),
+        (-11.005711005634794, 1.7017780027182678),
+        (-11.005638459527788, 1.687931545918332),
+        (-11.005521477251571, 1.6740999349113332),
+        (-11.005360173636927, 1.660282315454915),
+        (-11.005154656648694, 1.6464778367151212),
+        (-11.004905027425943, 1.6326856510544216),
+        (-11.004611380319522, 1.618904913821395),
+        (-11.004273802927042, 1.6051347831419929),
+        (-11.003892376125313, 1.5913744197122426),
+        (-11.00346717410024, 1.5776229865922402),
+        (-11.00299826437423, 1.5638796490013596),
+        (-11.002485707831084, 1.550143574114615),
+        (-11.001929558738446, 1.5364139308600209),
+        (-11.001329864767772, 1.5226898897168244),
+        (-11.00068666701187, 1.5089706225145274),
+        (-11.0, 1.495255302232641),
+        (-11.0, -0.21493672220363458),
+        (-7.0, -0.21493672220363622),
+        (-7.0, -2.8867513459481287),
+    ];
+    let mut pline = Polyline::<f64>::new_closed();
+    for &(x, y) in &pts {
+        pline.add(x, y, 0.0);
+    }
+    assert!(pline.area() > 0.0);
+    let (area, length) = (pline.area(), pline.path_length());
+    for handle_self_intersects in [false, true] {
+        let options = PlineOffsetOptions {
+            pos_equal_eps: 1e-6,
+            offset_dist_eps: 1e-6,
+            handle_self_intersects,
+            parallel_test: ParallelTest::EndDistance,
+            ..Default::default()
+        };
+        // (positive offsets are inward of a counter clockwise polyline)
+        for offset in [1e-3_f64, -1e-3, 1e-4, -1e-4] {
+            let result = pline.parallel_offset_opt(offset, &options);
+            assert_eq!(result.len(), 1, "offset {offset}");
+            let got = result[0].area();
+            let want = area - offset * length;
+            assert!(
+                (got - want).abs() < 10.0 * offset * offset,
+                "offset {offset}: area {got}, {want} along the perimeter"
+            );
+        }
+    }
+}

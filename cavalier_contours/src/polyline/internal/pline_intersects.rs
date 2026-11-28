@@ -764,6 +764,7 @@ pub fn find_intersects_filtered<P, O, T, F>(
     pline1_aabb_index: &StaticAABB2DIndex<T>,
     filter: F,
     pos_equal_eps: T,
+    parallel_test: ParallelTest,
 ) -> PlineIntersectsCollection<T>
 where
     P: PlineSource<Num = T> + ?Sized,
@@ -783,7 +784,7 @@ where
         &FindIntersectsOptions {
             pline1_aabb_index: Some(pline1_aabb_index),
             pos_equal_eps,
-            parallel_test: ParallelTest::PerpDot,
+            parallel_test,
             keep_end_intersects: false,
         },
     );
@@ -1680,6 +1681,7 @@ mod find_intersects_tests {
                 }
             },
             1e-5,
+            ParallelTest::PerpDot,
         );
 
         assert!(intrs.basic_intersects.is_empty());

@@ -46,7 +46,7 @@ use crate::{
             },
             raw_pline_offset::{RawOffsetResult, create_raw_offset},
         },
-        pline_seg_intr, seg_arc_radius_and_center, seg_distance_is_greater_than,
+        pline_seg_intr_opt, seg_arc_radius_and_center, seg_distance_is_greater_than,
         seg_fast_approx_bounding_box, seg_midpoint, seg_tangent_vector,
     },
 };
@@ -147,6 +147,7 @@ where
     offset: T,
     pos_equal_eps: T,
     offset_dist_eps: T,
+    parallel_test: ParallelTest,
 }
 
 impl<'a, P, R, T> OffsetSliceValidator<'a, P, R, T>
@@ -180,6 +181,7 @@ where
             offset,
             pos_equal_eps: options.pos_equal_eps,
             offset_dist_eps: options.offset_dist_eps,
+            parallel_test: options.parallel_test,
         }
     }
 
@@ -229,16 +231,18 @@ where
         let approx_bb = seg_fast_approx_bounding_box(v1, v2);
         let original_polyline = self.original_polyline;
         let pos_equal_eps = self.pos_equal_eps;
+        let parallel_test = self.parallel_test;
         let mut has_intersect = false;
         let mut visitor = |i: usize| {
             let j = original_polyline.next_wrapping_index(i);
             has_intersect = !matches!(
-                pline_seg_intr(
+                pline_seg_intr_opt(
                     v1,
                     v2,
                     original_polyline.at(i),
                     original_polyline.at(j),
-                    pos_equal_eps
+                    pos_equal_eps,
+                    parallel_test,
                 ),
                 PlineSegIntr::NoIntersect
             );
@@ -1000,6 +1004,7 @@ fn collect_self_intersection_topology<P, T, F>(
     topology: &mut OffsetTopologyBuilder<T>,
     filter: F,
     pos_equal_eps: T,
+    parallel_test: ParallelTest,
 ) where
     P: PlineSource<Num = T> + ?Sized,
     T: Real,
@@ -1011,18 +1016,13 @@ fn collect_self_intersection_topology<P, T, F>(
         filter,
         pos_equal_eps,
     };
-    visit_local_self_intersects(
-        raw_offset,
-        &mut visitor,
-        pos_equal_eps,
-        ParallelTest::PerpDot,
-    );
+    visit_local_self_intersects(raw_offset, &mut visitor, pos_equal_eps, parallel_test);
     visit_global_self_intersects(
         raw_offset,
         raw_offset_index,
         &mut visitor,
         pos_equal_eps,
-        ParallelTest::PerpDot,
+        parallel_test,
     );
 }
 
@@ -1393,6 +1393,7 @@ where
             }
         },
         options.pos_equal_eps,
+        options.parallel_test,
     );
 
     Some(PrimaryOffsetTopology {
@@ -1613,6 +1614,7 @@ where
                 }
             },
             pos_equal_eps,
+            options.parallel_test,
         )
     } else {
         find_intersects(
@@ -1621,7 +1623,7 @@ where
             &FindIntersectsOptions {
                 pline1_aabb_index: Some(&raw_offset_index),
                 pos_equal_eps,
-                parallel_test: ParallelTest::PerpDot,
+                parallel_test: options.parallel_test,
                 keep_end_intersects: false,
             },
         )
@@ -2788,6 +2790,7 @@ mod tests {
             &mut topology,
             |item| Some(item.index()),
             1e-5,
+            ParallelTest::PerpDot,
         );
         topology.finish_intersections(1e-5);
 
@@ -2813,6 +2816,7 @@ mod tests {
             &mut topology,
             |item| Some(item.index()),
             1e-5,
+            ParallelTest::PerpDot,
         );
 
         assert!(topology.overlap_intervals.is_none());
