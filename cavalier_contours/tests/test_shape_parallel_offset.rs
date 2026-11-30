@@ -87,3 +87,32 @@ mod test_specific {
         }
     );
 }
+
+/// A sliver shrunk past nothing, its offset loop collapsed to two vertexes and not closed: no slice
+/// wraps round such a loop (one was made running back along its segment, and the view's debug check
+/// failed).
+#[test]
+fn a_sliver_shrunk_past_nothing_wraps_no_slice_round_its_collapsed_offset() {
+    use cavalier_contours::core::math::ParallelTest;
+    use cavalier_contours::polyline::{PlineCreation, PlineSource, PlineSourceMut, Polyline};
+    use cavalier_contours::shape_algorithms::{Shape, ShapeOffsetOptions};
+    let o = (17.0, -3.0);
+    let mut pl = Polyline::new_closed();
+    for (x, y, b) in [
+        (0.4135851390571, -0.20930385339165, 7.795380755839773e-6),
+        (0.41359899999999, -0.209317, 0.005011592501995261),
+        (0.42691543298453, -0.22099465981217, 0.0),
+    ] {
+        pl.add(o.0 + x, o.1 + y, b);
+    }
+    let options = ShapeOffsetOptions {
+        pos_equal_eps: 1e-5,
+        offset_dist_eps: 1e-5,
+        slice_join_eps: 1e-5,
+        parallel_test: ParallelTest::EndDistance,
+    };
+    let made = Shape::from_plines(vec![pl]).parallel_offset(5.01e-3, &options);
+    for p in made.ccw_plines.iter().chain(&made.cw_plines) {
+        assert!(p.polyline.vertex_count() >= 2);
+    }
+}

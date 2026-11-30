@@ -690,10 +690,14 @@ where
                         }
                     }
 
-                    // collect slice from last to start
+                    // collect slice from last to start, round the loop: none of a loop that is not
+                    // closed (an offset loop collapsed to two vertexes), which does not wrap round,
+                    // and whose slice ran back along its segment
                     let pt1 = sorted_intrs.last().unwrap();
                     let pt2 = &sorted_intrs[0];
-                    if let Some(v_data) = create_slice(pt1, pt2, &curr_loop.indexed_pline.polyline)
+                    if curr_loop.indexed_pline.polyline.is_closed()
+                        && let Some(v_data) =
+                            create_slice(pt1, pt2, &curr_loop.indexed_pline.polyline)
                         && is_slice_valid(
                             &v_data,
                             &curr_loop.indexed_pline.polyline,
