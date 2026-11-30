@@ -326,9 +326,24 @@ where
         let (end_index_offset, updated_end_bulge) =
             if end_intersect.fuzzy_eq_eps(current_vertex.pos(), pos_equal_eps) {
                 // intersect lies on top of vertex at start of segment
-                let offset = traverse_count - 1;
+                let mut offset = traverse_count - 1;
+                // the vertexes before it on top of the intersect too (a segment shorter than twice
+                // epsilon, both its ends within epsilon of the intersect on each coordinate) are
+                // passed over: each is the end point, and the segment to it of no length
+                while offset != 0
+                    && end_intersect.fuzzy_eq_eps(
+                        source
+                            .at(source.fwd_wrapping_index(start_index, offset))
+                            .pos(),
+                        pos_equal_eps,
+                    )
+                {
+                    offset -= 1;
+                }
                 let updated_end_bulge = if offset != 0 {
-                    source.at(source.prev_wrapping_index(intersect_index)).bulge
+                    source
+                        .at(source.fwd_wrapping_index(start_index, offset))
+                        .bulge
                 } else {
                     updated_start.bulge
                 };

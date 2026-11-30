@@ -390,6 +390,21 @@ pub fn slice_at_intersects_directed<P, T, F>(
                 // there is an intersect, slice is done
                 let intersect_point = next_intr_list[0].pos;
 
+                // every vertex the slice starts on or passes on top of its end point (segments
+                // shorter than twice epsilon, their ends within epsilon of the intersect on each
+                // coordinate): the slice is collapsed there, skip slice
+                if (0..loop_count).all(|k| {
+                    pline
+                        .at(pline.fwd_wrapping_index(start_index, k + 1))
+                        .pos()
+                        .fuzzy_eq_eps(intersect_point, pos_equal_eps)
+                }) && start_vertex
+                    .pos()
+                    .fuzzy_eq_eps(intersect_point, pos_equal_eps)
+                {
+                    break;
+                }
+
                 let slice = BooleanPlineSlice::from_open_pline_slice(
                     &PlineViewData::create(
                         pline,

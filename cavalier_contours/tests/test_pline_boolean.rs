@@ -1491,3 +1491,59 @@ fn intersects_on_top_of_a_segments_start_are_sliced_first() {
         }
     }
 }
+
+/// A slice ending on top of a vertex whose segment before is shorter than twice epsilon, both its
+/// ends within epsilon of the intersect on each coordinate: it ends before that segment (else the
+/// view's end lay on top of its final vertex, and its debug check failed); and one that starts on
+/// that segment and so ends is collapsed there, and skipped.
+#[test]
+fn a_slice_ending_past_a_segment_shorter_than_twice_epsilon() {
+    use cavalier_contours::core::math::Vector2;
+    use cavalier_contours::polyline::internal::pline_boolean::{
+        ProcessForBooleanResult, slice_at_intersects,
+    };
+    use cavalier_contours::polyline::{PlineBasicIntersect, PlineOrientation};
+    let eps = 1e-5;
+    // (A square, a segment 1.5e-5 long up its right side from its corner.)
+    let mut pl = Polyline::new_closed();
+    for (x, y) in [
+        (0.0, 0.0),
+        (1.0, 0.0),
+        (1.0, 1.5e-5),
+        (1.0, 1.0),
+        (0.0, 1.0),
+    ] {
+        pl.add(x, y, 0.0);
+    }
+    let p = Vector2::new(1.0, 0.75e-5);
+    for intersects in [
+        vec![
+            (0, Vector2::new(0.5, 0.0)),
+            (2, p),
+            (3, Vector2::new(0.5, 1.0)),
+        ],
+        vec![
+            (1, Vector2::new(1.0, 0.2e-5)),
+            (2, p),
+            (3, Vector2::new(0.5, 1.0)),
+        ],
+    ] {
+        let info = ProcessForBooleanResult {
+            overlapping_slices: vec![],
+            intersects: intersects
+                .iter()
+                .map(|&(i, q)| PlineBasicIntersect::new(i, 0, q))
+                .collect(),
+            pline1_orientation: PlineOrientation::CounterClockwise,
+            pline2_orientation: PlineOrientation::CounterClockwise,
+        };
+        let mut slices = vec![];
+        slice_at_intersects(&pl, &info, false, &mut |_| true, &mut slices, eps);
+        assert!(!slices.is_empty());
+        for s in &slices {
+            let d = &s.view_data;
+            let end = pl.fwd_wrapping_index(d.start_index, d.end_index_offset);
+            assert!(!d.end_point.fuzzy_eq_eps(pl.at(end).pos(), eps), "{d:?}");
+        }
+    }
+}
