@@ -183,6 +183,42 @@ where
     pline_seg_intr_opt(v1, v2, u1, u2, pos_equal_eps, ParallelTest::PerpDot)
 }
 
+/// Two arcs' intersects where their circles meet at two points and only one, `swept`, is within
+/// both arcs' sweeps (`other` is not), given the arcs' end points that lie on the other arc. Each
+/// such end point stands for the meeting point of the circles it is nearer, as where both are swept:
+/// one standing for `swept` replaces it, and one standing for `other` (the arcs' ends meeting where
+/// the circles do, `other` just past an end) is an intersect besides `swept`. (Two circles nearly
+/// one, centers 4.2e-5 apart, crossed shallowly at a shared corner, just past one arc's start, and
+/// properly 0.15 away: the arc's start on the other arc was taken for the one intersect and the
+/// proper crossing lost, a piece of the difference with it.)
+fn one_in_sweep<T>(
+    swept: Vector2<T>,
+    other: Vector2<T>,
+    end_point_intrs: [Option<Vector2<T>>; 2],
+) -> PlineSegIntr<T>
+where
+    T: Real,
+{
+    use PlineSegIntr::{OneIntersect, TwoIntersects};
+    match end_point_intrs {
+        [None, None] => OneIntersect { point: swept },
+        [Some(end_pt), None] | [None, Some(end_pt)] => {
+            if dist_squared(end_pt, swept) <= dist_squared(end_pt, other) {
+                OneIntersect { point: end_pt }
+            } else {
+                TwoIntersects {
+                    point1: swept,
+                    point2: end_pt,
+                }
+            }
+        }
+        [Some(end_pt1), Some(end_pt2)] => TwoIntersects {
+            point1: end_pt1,
+            point2: end_pt2,
+        },
+    }
+}
+
 /// Same as [`pline_seg_intr`] but judging two line segments parallel by `parallel_test` (see
 /// [`ParallelTest`]).
 #[must_use]
@@ -537,23 +573,9 @@ where
                     }
                 }
             } else if pt1_in_sweep {
-                match (end_point_intrs[0], end_point_intrs[1]) {
-                    (None, None) => OneIntersect { point: point1 },
-                    (None, Some(end_pt)) | (Some(end_pt), None) => OneIntersect { point: end_pt },
-                    (Some(end_pt1), Some(end_pt2)) => TwoIntersects {
-                        point1: end_pt1,
-                        point2: end_pt2,
-                    },
-                }
+                one_in_sweep(point1, point2, end_point_intrs)
             } else if pt2_in_sweep {
-                match (end_point_intrs[0], end_point_intrs[1]) {
-                    (None, None) => OneIntersect { point: point2 },
-                    (None, Some(end_pt)) | (Some(end_pt), None) => OneIntersect { point: end_pt },
-                    (Some(end_pt1), Some(end_pt2)) => TwoIntersects {
-                        point1: end_pt1,
-                        point2: end_pt2,
-                    },
-                }
+                one_in_sweep(point2, point1, end_point_intrs)
             } else {
                 match (end_point_intrs[0], end_point_intrs[1]) {
                     (None, None) => NoIntersect,

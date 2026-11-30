@@ -546,3 +546,45 @@ fn chord_with_ends_just_inside_arc_touches_it_at_its_ends() {
     );
     assert!(matches!(result, NoIntersect), "{result:?}");
 }
+
+#[test]
+fn arcs_of_near_copies_cross_past_an_end_on_the_other_and_properly() {
+    // Two circles nearly one (radii 0.2211 and 0.221063, centers 4.2e-5 apart) meet at two points: one at the bottom,
+    // where they touch at a shallow angle, and one properly, a third of the way round. The first arc begins 6e-6 past
+    // the bottom meeting point (outside its sweep at epsilon 1e-7), its start on the second arc; both arcs run on to the
+    // right. Its start stands for the bottom meeting point; the proper crossing is an intersect as well.
+    let (c1, r1) = (Vector2::new(0.0, 0.0), 0.2211_f64);
+    let (c2, r2) = (Vector2::new(2e-5, -3.7e-5), 0.221063_f64);
+    // (The circles' meeting points.)
+    let cv = c2 - c1;
+    let d = cv.length();
+    let a = (r1 * r1 - r2 * r2 + d * d) / (2.0 * d);
+    let h = (r1 * r1 - a * a).sqrt();
+    let mid = c1 + cv.scale(a / d);
+    let (m1, m2) = (
+        Vector2::new(mid.x + h * cv.y / d, mid.y - h * cv.x / d),
+        Vector2::new(mid.x - h * cv.y / d, mid.y + h * cv.x / d),
+    );
+    let (bottom, proper) = if m1.y < m2.y { (m1, m2) } else { (m2, m1) };
+    let start1 = (bottom.y - c1.y).atan2(bottom.x - c1.x) + 6e-6 / r1;
+    let (v1, v2) = arc_segment(c1, r1, start1, -start1);
+    let start2 = -FRAC_PI_2 - 1e-3;
+    let (u1, u2) = arc_segment(c2, r2, start2, -start2);
+    for eps in [1e-5, 1e-7] {
+        for (first, second) in [((v1, v2), (u1, u2)), ((u1, u2), (v1, v2))] {
+            let result = pline_seg_intr(first.0, first.1, second.0, second.1, eps);
+            let points = match result {
+                TwoIntersects { point1, point2 } => vec![point1, point2],
+                other => panic!("at {eps}: {other:?}"),
+            };
+            assert!(
+                points.iter().any(|p| (*p - proper).length() < eps),
+                "at {eps}: {points:?}, the crossing {proper:?}"
+            );
+            assert!(
+                points.iter().any(|p| (*p - bottom).length() < 1e-5),
+                "at {eps}: {points:?}, the touch {bottom:?}"
+            );
+        }
+    }
+}
