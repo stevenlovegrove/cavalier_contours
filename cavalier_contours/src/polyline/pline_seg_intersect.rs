@@ -184,17 +184,20 @@ where
 }
 
 /// Two arcs' intersects where their circles meet at two points and only one, `swept`, is within
-/// both arcs' sweeps (`other` is not), given the arcs' end points that lie on the other arc. Each
-/// such end point stands for the meeting point of the circles it is nearer, as where both are swept:
-/// one standing for `swept` replaces it, and one standing for `other` (the arcs' ends meeting where
-/// the circles do, `other` just past an end) is an intersect besides `swept`. (Two circles nearly
-/// one, centers 4.2e-5 apart, crossed shallowly at a shared corner, just past one arc's start, and
-/// properly 0.15 away: the arc's start on the other arc was taken for the one intersect and the
-/// proper crossing lost, a piece of the difference with it.)
+/// both arcs' sweeps (`other` is not), given the arcs' end points that lie on the other arc. Such
+/// an end point is taken for `swept` (it replaces it) where it is nearer `swept` than `other`, or
+/// where the two arcs are within epsilon of each other between it and `swept` (`apart` false: their
+/// circles nearly tangent there, two meeting points of no account either side of an end, which is
+/// "sticky"); else it stands for `other` (the arcs' ends meeting where the circles do, `other` just
+/// past an end) and is an intersect besides `swept`. (Two circles nearly one, centers 4.2e-5 apart,
+/// crossed shallowly at a shared corner, just past one arc's start, and properly 0.15 away: the
+/// arc's start on the other arc was taken for the one intersect and the proper crossing lost, a
+/// piece of the difference with it.)
 fn one_in_sweep<T>(
     swept: Vector2<T>,
     other: Vector2<T>,
     end_point_intrs: [Option<Vector2<T>>; 2],
+    apart: impl Fn(Vector2<T>, Vector2<T>) -> bool,
 ) -> PlineSegIntr<T>
 where
     T: Real,
@@ -203,7 +206,7 @@ where
     match end_point_intrs {
         [None, None] => OneIntersect { point: swept },
         [Some(end_pt), None] | [None, Some(end_pt)] => {
-            if dist_squared(end_pt, swept) <= dist_squared(end_pt, other) {
+            if dist_squared(end_pt, swept) <= dist_squared(end_pt, other) || !apart(end_pt, swept) {
                 OneIntersect { point: end_pt }
             } else {
                 TwoIntersects {
@@ -362,14 +365,54 @@ where
                         }
                     }
                     (None, Some(point)) | (Some(point), None) => {
-                        // check if either end point lies on arc and substitute intersect point with
-                        // end point if so
-                        if arc_geometry.point_lies_on_arc(p0) {
-                            OneIntersect { point: p0 }
+                        // an end point of the segment on the arc stands for the crossing of the
+                        // circle it is nearer, as in the arc-arc case: for the one on the segment
+                        // it replaces it; for the other (off the segment, the end within epsilon
+                        // of the arc where the line meets it shallowly) it is an intersect besides
+                        // the crossing (a segment from just inside the circle across it to its far
+                        // side lost that far crossing)
+                        let other =
+                            point_from_parametric(p0, p1, if t0_point.is_some() { t1 } else { t0 });
+                        let end = if arc_geometry.point_lies_on_arc(p0) {
+                            Some(p0)
                         } else if arc_geometry.point_lies_on_arc(p1) {
-                            OneIntersect { point: p1 }
+                            Some(p1)
                         } else {
-                            OneIntersect { point }
+                            None
+                        };
+                        match end {
+                            None => OneIntersect { point },
+                            // (taken for the crossing on the segment where nearer it, or where the
+                            // line is within epsilon of the circle between the two: nearly
+                            // tangent, its two meeting points either side of the end, which is
+                            // "sticky")
+                            Some(end)
+                                if dist_squared(end, point) <= dist_squared(end, other)
+                                    || ((end + point).scale(T::one() / T::two()) - arc_center)
+                                        .length()
+                                        .fuzzy_eq_eps(arc_radius, pos_equal_eps) =>
+                            {
+                                OneIntersect { point: end }
+                            }
+                            Some(end) => {
+                                // ordered as the second segment runs
+                                let end_first = if u_is_line {
+                                    end == p0
+                                } else {
+                                    dist_squared(end, a1.pos()) < dist_squared(point, a1.pos())
+                                };
+                                if end_first {
+                                    TwoIntersects {
+                                        point1: end,
+                                        point2: point,
+                                    }
+                                } else {
+                                    TwoIntersects {
+                                        point1: point,
+                                        point2: end,
+                                    }
+                                }
+                            }
                         }
                     }
                     (Some(point1), Some(point2)) => {
@@ -540,6 +583,17 @@ where
                 try_add_end_point_intr(v2.pos());
             }
 
+            // (whether the arcs are more than epsilon apart between two places: arc1's place halfway
+            // between them, off arc2's circle by more, or the two a half turn or more apart about it)
+            let apart = |p: Vector2<T>, q: Vector2<T>| {
+                let half = (p - arc1_center) + (q - arc1_center);
+                let l = half.length();
+                if l <= pos_equal_eps {
+                    return true;
+                }
+                let m = arc1_center + half.scale(arc1_radius / l);
+                ((m - arc2_center).length() - arc2_radius).abs() > pos_equal_eps
+            };
             let pt1_in_sweep = arc1.sweeps(point1) && arc2.sweeps(point1);
             let pt2_in_sweep = arc1.sweeps(point2) && arc2.sweeps(point2);
             if pt1_in_sweep && pt2_in_sweep {
@@ -573,9 +627,9 @@ where
                     }
                 }
             } else if pt1_in_sweep {
-                one_in_sweep(point1, point2, end_point_intrs)
+                one_in_sweep(point1, point2, end_point_intrs, apart)
             } else if pt2_in_sweep {
-                one_in_sweep(point2, point1, end_point_intrs)
+                one_in_sweep(point2, point1, end_point_intrs, apart)
             } else {
                 match (end_point_intrs[0], end_point_intrs[1]) {
                     (None, None) => NoIntersect,

@@ -588,3 +588,45 @@ fn arcs_of_near_copies_cross_past_an_end_on_the_other_and_properly() {
         }
     }
 }
+
+#[test]
+fn line_from_just_inside_an_arc_across_it_touches_and_crosses() {
+    // A segment from a point 2e-6 inside a unit circle, at a hundredth of a radian to its tangent there, across to the
+    // circle's far side 0.02 away: its line meets the circle 2e-4 behind its start (off the segment) and crosses it
+    // again on it. Its start, within epsilon of the arc, stands for the meeting point behind it; the crossing ahead is
+    // an intersect as well.
+    let (center, radius) = (Vector2::new(3.0, -2.0), 1.0_f64);
+    let (a1, a2) = arc_segment(center, radius, -FRAC_PI_2, std::f64::consts::PI);
+    let at = |r: f64, angle: f64| center + Vector2::new(r * angle.cos(), r * angle.sin());
+    let p0 = at(radius - 2e-6, -0.5);
+    // (Inward of the tangent (anticlockwise, along the arc) by a hundredth of a radian.)
+    let (t, n) = (
+        Vector2::new(0.5_f64.sin(), 0.5_f64.cos()),
+        Vector2::new(-(-0.5_f64).cos(), -(-0.5_f64).sin()),
+    );
+    let dir = t.scale(0.01_f64.cos()) + n.scale(0.01_f64.sin());
+    let p1 = p0 + dir.scale(0.03);
+    // (Where the line crosses the circle ahead: the root of |p0 + s dir - center| = radius.)
+    let q = p0 - center;
+    let (b, c) = (q.dot(dir), q.dot(q) - radius * radius);
+    let ahead = p0 + dir.scale(-b + (b * b - c).sqrt());
+    let (l1, l2) = (
+        PlineVertex::new(p0.x, p0.y, 0.0),
+        PlineVertex::new(p1.x, p1.y, 0.0),
+    );
+    for (first, second) in [((l1, l2), (a1, a2)), ((a1, a2), (l1, l2))] {
+        let result = pline_seg_intr(first.0, first.1, second.0, second.1, 1e-5);
+        let points = match result {
+            TwoIntersects { point1, point2 } => vec![point1, point2],
+            other => panic!("{other:?}"),
+        };
+        assert!(
+            points.iter().any(|p| (*p - ahead).length() < 1e-9),
+            "{points:?}, the crossing {ahead:?}"
+        );
+        assert!(
+            points.iter().any(|p| *p == p0),
+            "{points:?}, the start {p0:?}"
+        );
+    }
+}
