@@ -498,3 +498,51 @@ fn arc_arc_opposite_direction_touch_at_ends_bug() {
         }
     );
 }
+
+#[test]
+fn chord_with_ends_just_inside_arc_touches_it_at_its_ends() {
+    // A chord of a unit circle a fortieth of a turn long, its ends 2e-6 inside the circle: each end is within epsilon
+    // (1e-5) of the arc, but the chord's line crosses the circle 2.5e-5 beyond each end (a shallow angle), farther than
+    // epsilon. The ends are the intersects, as they are where a crossing is found on the segment.
+    let (center, radius) = (Vector2::new(3.0, -2.0), 1.0);
+    let (a1, a2) = arc_segment(center, radius, -FRAC_PI_2, std::f64::consts::PI);
+    let half = std::f64::consts::PI / 40.0;
+    let at = |r: f64, angle: f64| center + Vector2::new(r * angle.cos(), r * angle.sin());
+    let inside = radius - 2e-6;
+    let (p0, p1) = (at(inside, -half), at(inside, half));
+    let (l1, l2) = (
+        PlineVertex::new(p0.x, p0.y, 0.0),
+        PlineVertex::new(p1.x, p1.y, 0.0),
+    );
+    let result = pline_seg_intr(l1, l2, a1, a2, 1e-5);
+    assert_case_eq!(
+        result,
+        TwoIntersects {
+            point1: p0,
+            point2: p1
+        }
+    );
+    // (Line second: points ordered along it.)
+    let result = pline_seg_intr(a1, a2, l1, l2, 1e-5);
+    assert_case_eq!(
+        result,
+        TwoIntersects {
+            point1: p0,
+            point2: p1
+        }
+    );
+    // (One end only within epsilon of the arc: that end.)
+    let far = at(0.9, half);
+    let result = pline_seg_intr(l1, PlineVertex::new(far.x, far.y, 0.0), a1, a2, 1e-5);
+    assert_case_eq!(result, OneIntersect { point: p0 });
+    // (Ends more than epsilon inside: none.)
+    let (q0, q1) = (at(radius - 2e-5, -half), at(radius - 2e-5, half));
+    let result = pline_seg_intr(
+        PlineVertex::new(q0.x, q0.y, 0.0),
+        PlineVertex::new(q1.x, q1.y, 0.0),
+        a1,
+        a2,
+        1e-5,
+    );
+    assert!(matches!(result, NoIntersect), "{result:?}");
+}

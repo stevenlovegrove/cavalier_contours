@@ -294,7 +294,37 @@ where
                 let t0_point = point_in_sweep(t0);
                 let t1_point = point_in_sweep(t1);
                 match (t0_point, t1_point) {
-                    (None, None) => NoIntersect,
+                    (None, None) => {
+                        // Neither crossing of the circle is on the segment, but an end point of it
+                        // may still lie on the arc: a line meeting the circle at a shallow angle
+                        // crosses it farther than epsilon past an end that is within epsilon of
+                        // the arc (a chord whose ends lie just inside its circle). That end point
+                        // is the intersect, as in the arc-arc case.
+                        match (
+                            arc_geometry.point_lies_on_arc(p0),
+                            arc_geometry.point_lies_on_arc(p1),
+                        ) {
+                            (false, false) => NoIntersect,
+                            (true, false) => OneIntersect { point: p0 },
+                            (false, true) => OneIntersect { point: p1 },
+                            (true, true) => {
+                                // return points ordered according to second segment direction
+                                if u_is_line
+                                    || (dist_squared(p0, a1.pos()) < dist_squared(p1, a1.pos()))
+                                {
+                                    TwoIntersects {
+                                        point1: p0,
+                                        point2: p1,
+                                    }
+                                } else {
+                                    TwoIntersects {
+                                        point1: p1,
+                                        point2: p0,
+                                    }
+                                }
+                            }
+                        }
+                    }
                     (None, Some(point)) | (Some(point), None) => {
                         // check if either end point lies on arc and substitute intersect point with
                         // end point if so
