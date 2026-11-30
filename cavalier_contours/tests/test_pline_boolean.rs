@@ -1547,3 +1547,46 @@ fn a_slice_ending_past_a_segment_shorter_than_twice_epsilon() {
         }
     }
 }
+
+/// A slice starting on a segment whose both ends are on top of its end point is skipped as
+/// collapsed, though the segment is an arc bowing out of the epsilon (a half circle 1.5e-5 across,
+/// the slice starting at its bow, 1.65e-5 from the end point): every view of it would end on top of
+/// a vertex it passes, and the view's debug check fails. The slices kept are valid.
+#[test]
+fn a_slice_starting_on_a_bowed_segment_shorter_than_twice_epsilon_is_collapsed() {
+    use cavalier_contours::core::math::Vector2;
+    use cavalier_contours::polyline::internal::pline_boolean::{
+        ProcessForBooleanResult, slice_at_intersects,
+    };
+    use cavalier_contours::polyline::{PlineBasicIntersect, PlineOrientation};
+    let eps = 1e-5;
+    let mut pl = Polyline::new_closed();
+    for (x, y, b) in [
+        (0.0, 0.0, 0.0),
+        (1.0, 0.0, -1.0),
+        (1.0, 1.5e-5, 0.0),
+        (1.0, 1.0, 0.0),
+        (0.0, 1.0, 0.0),
+    ] {
+        pl.add(x, y, b);
+    }
+    let p = Vector2::new(1.0 - 9e-6, 0.75e-5);
+    let bow = Vector2::new(1.0 + 7.5e-6, 0.75e-5);
+    let info = ProcessForBooleanResult {
+        overlapping_slices: vec![],
+        intersects: [(1, bow), (2, p), (3, Vector2::new(0.5, 1.0))]
+            .iter()
+            .map(|&(i, q)| PlineBasicIntersect::new(i, 0, q))
+            .collect(),
+        pline1_orientation: PlineOrientation::CounterClockwise,
+        pline2_orientation: PlineOrientation::CounterClockwise,
+    };
+    let mut slices = vec![];
+    slice_at_intersects(&pl, &info, false, &mut |_| true, &mut slices, eps);
+    assert_eq!(slices.len(), 2);
+    assert!(
+        slices
+            .iter()
+            .all(|s| !s.view_data.updated_start.pos().fuzzy_eq_eps(bow, eps))
+    );
+}

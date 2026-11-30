@@ -390,9 +390,13 @@ pub fn slice_at_intersects_directed<P, T, F>(
                 // there is an intersect, slice is done
                 let intersect_point = next_intr_list[0].pos;
 
-                // every vertex the slice starts on or passes on top of its end point (segments
-                // shorter than twice epsilon, their ends within epsilon of the intersect on each
-                // coordinate): the slice is collapsed there, skip slice
+                // every vertex the slice passes, and the start of the segment it starts on, on top of
+                // its end point (segments shorter than twice epsilon, both their ends within epsilon
+                // of the intersect on each coordinate): the slice is collapsed there, skip slice. Its
+                // start, on that segment, is on top of the end point too where the segment is a line;
+                // an arc bows out of its chord by at most half the chord, so no part of the slice is
+                // farther than about (1 + sqrt(2)) epsilon from the end point. (No view of such a slice
+                // is valid: its end point is on top of every vertex it might end the view at.)
                 if (0..loop_count).all(|k| {
                     pline
                         .at(pline.fwd_wrapping_index(start_index, k + 1))
