@@ -1439,3 +1439,55 @@ fn a_line_along_an_arc_split_between_one_and_two_epsilon_from_a_crossing_by_coin
         }
     }
 }
+
+/// Intersects on one segment near its start vertex, some on top of it (each coordinate within
+/// epsilon) and some not, as epsilon-near intersects off the segment may be: the slices between
+/// them are made in order, none running back to the start vertex (a debug view check failed
+/// where one on top of the start, though farther from it, was sorted after one that was not, or
+/// where a slice's two ends were both on top of it).
+#[test]
+fn intersects_on_top_of_a_segments_start_are_sliced_first() {
+    use cavalier_contours::core::math::Vector2;
+    use cavalier_contours::polyline::internal::pline_boolean::{
+        ProcessForBooleanResult, slice_at_intersects,
+    };
+    use cavalier_contours::polyline::{PlineBasicIntersect, PlineOrientation};
+    let eps = 1e-5;
+    let mut square = Polyline::new_closed();
+    for (x, y) in [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)] {
+        square.add(x, y, 0.0);
+    }
+    // (On segment 0, from (0, 0) along x, each within epsilon of it: `on` within epsilon of the
+    // start on each coordinate though 1.31e-5 from it; `near` 1.05e-5 from it, nearer but not on
+    // top (nor of `on`); `also_on` on top of it too, nearer, not on top of `on`; one well along.)
+    let (on, near, also_on, along) = (
+        Vector2::new(0.95e-5, -0.9e-5),
+        Vector2::new(1.01e-5, 0.3e-5),
+        Vector2::new(0.2e-5, 0.9e-5),
+        Vector2::new(0.5, 0.0),
+    );
+    for points in [vec![on, near, along], vec![on, also_on, along]] {
+        let info = ProcessForBooleanResult {
+            overlapping_slices: vec![],
+            intersects: points
+                .iter()
+                .map(|&p| PlineBasicIntersect::new(0, 0, p))
+                .collect(),
+            pline1_orientation: PlineOrientation::CounterClockwise,
+            pline2_orientation: PlineOrientation::CounterClockwise,
+        };
+        let mut slices = vec![];
+        slice_at_intersects(&square, &info, false, &mut |_| true, &mut slices, eps);
+        assert!(!slices.is_empty());
+        for s in &slices {
+            let d = &s.view_data;
+            if d.end_index_offset == 0 {
+                assert!(
+                    !d.end_point
+                        .fuzzy_eq_eps(square.at(d.start_index).pos(), eps),
+                    "{d:?}"
+                );
+            }
+        }
+    }
+}

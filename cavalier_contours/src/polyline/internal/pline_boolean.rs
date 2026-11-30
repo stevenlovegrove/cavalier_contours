@@ -190,13 +190,29 @@ where
         }
     }
 
-    // sort intersects by distance from segment start vertex
+    // sort intersects by distance from segment start vertex, those on top of the start vertex (to
+    // pos_equal_eps) first and those on top of the end vertex last: two places are one where each
+    // coordinate is within epsilon, so a place on top of the start may be farther from it than one
+    // that is not (both nearly sqrt(2) epsilon away), and sorted after it a slice ran back to the
+    // start vertex
     for (&i, intr_list) in &mut intersects_lookup {
         let start_pos = pline.at(i).pos();
+        let end_pos = pline.at(pline.next_wrapping_index(i)).pos();
+        let rank = |p: Vector2<T>| {
+            if p.fuzzy_eq_eps(start_pos, pos_equal_eps) {
+                0
+            } else if p.fuzzy_eq_eps(end_pos, pos_equal_eps) {
+                2
+            } else {
+                1
+            }
+        };
         intr_list.sort_unstable_by(|intr1, intr2| {
             let dist1 = dist_squared(intr1.pos, start_pos);
             let dist2 = dist_squared(intr2.pos, start_pos);
-            dist1.total_cmp(&dist2)
+            rank(intr1.pos)
+                .cmp(&rank(intr2.pos))
+                .then(dist1.total_cmp(&dist2))
         });
     }
 
@@ -304,6 +320,16 @@ pub fn slice_at_intersects_directed<P, T, F>(
                     .fuzzy_eq_eps(split.split_vertex.pos(), pos_equal_eps)
                 {
                     // slice end points overlap each other, skip slice
+                    continue;
+                }
+
+                if split
+                    .split_vertex
+                    .pos()
+                    .fuzzy_eq_eps(start_vertex.pos(), pos_equal_eps)
+                {
+                    // slice ends on top of the segment's start vertex, as its start does (sorted
+                    // first): both are that vertex, and the slice is collapsed there, skip slice
                     continue;
                 }
 
