@@ -2205,3 +2205,91 @@ fn short_chords_nearly_in_line_offset_by_end_distance() {
         }
     }
 }
+
+/// A counter clockwise loop narrower than twice `eps`, offset inward by `eps` at that epsilon
+/// (each corner's join arc is then of that radius, and the raw offset's contacts about it within
+/// epsilon of each other): nothing is left of it.
+fn narrow_loop_offset_by_the_epsilon_leaves_nothing(vertexes: &[(f64, f64, f64)], eps: f64) {
+    use cavalier_contours::{core::math::ParallelTest, polyline::PlineSourceMut};
+    let mut pline = Polyline::<f64>::new_closed();
+    for &(x, y, bulge) in vertexes {
+        pline.add(x, y, bulge);
+    }
+    // (narrower than twice the epsilon on average)
+    assert!(pline.area() > 0.0 && pline.area() < eps * pline.path_length());
+    for handle_self_intersects in [false, true] {
+        let options = PlineOffsetOptions {
+            pos_equal_eps: eps,
+            offset_dist_eps: eps,
+            handle_self_intersects,
+            parallel_test: ParallelTest::EndDistance,
+            ..Default::default()
+        };
+        let result = pline.parallel_offset_opt(eps, &options);
+        assert!(result.is_empty(), "{} loops left", result.len());
+    }
+}
+
+#[test]
+fn a_contact_of_a_node_whose_point_is_off_its_segment_is_sliced_where_it_was_found() {
+    // a crossing of two raw segments within epsilon of a contact found before is that contact's
+    // node, whose point (one segment's end) is more than epsilon, and less than twice, from the
+    // other segment the crossing is on: a slice started there, and its debug check failed. The
+    // slice starts at the crossing as found on that segment.
+    narrow_loop_offset_by_the_epsilon_leaves_nothing(
+        &[
+            (184.23625771670325, -79.84414630900504, 0.0),
+            (184.27007279468646, -79.6457482324746, 0.0),
+            (184.2362289074835, -79.84415251610586, 0.15073033172049918),
+            (184.4964111475681, -79.8100697597302, 0.0),
+            (184.49639943268727, -79.81004417973396, -0.1507141598761172),
+        ],
+        1e-5,
+    );
+}
+
+#[test]
+fn a_slice_on_one_segment_may_end_on_top_of_that_segments_start() {
+    // a slice on one segment starts between that segment's start and its own end, its end on top
+    // of the segment's start and its start not on top of its end (two places are one where each
+    // coordinate is within epsilon, which does not carry from one pair to the next): its debug
+    // check failed, though the segment's start is not in such a view.
+    narrow_loop_offset_by_the_epsilon_leaves_nothing(
+        &[
+            (146.58412152689002, -106.48056413966486, 0.0),
+            (146.67492659137565, -106.4399435848324, 0.17507368546691565),
+            (146.79165896991051, -106.56098631124517, 0.0),
+            (146.7916712694709, -106.56096128871648, -0.1750858030301895),
+            (146.67494089949375, -106.43992303679633, 0.0),
+            (146.5841004589441, -106.48055792960353, 0.17508580303017576),
+            (
+                146.74777696735168,
+                -106.65026093849403,
+                -0.17507615194949522,
+            ),
+        ],
+        1e-5,
+    );
+}
+
+#[test]
+fn a_contact_found_past_an_arcs_end_is_on_the_arc_to_its_slices() {
+    // a line's end is found on an arc just past the arc's start (within epsilon of its circle, and
+    // within epsilon of its start along it): sqrt(2) epsilon from that start, and more than
+    // epsilon on one coordinate, so the debug check of the slice ending there failed. A point is
+    // on an arc to a view's checks where its intersects are found on it.
+    narrow_loop_offset_by_the_epsilon_leaves_nothing(
+        &[
+            (70.7592608619346, -104.19550921380035, -0.39691079274240737),
+            (70.69775986357757, -104.75513073560388, 0.39688007925041774),
+            (70.75922701665243, -104.19528734893407, 0.0),
+            (
+                70.61934234082956,
+                -104.30080782417942,
+                -0.00018068633409205111,
+            ),
+            (70.61944476330011, -104.30094370404959, 0.0),
+        ],
+        1e-4,
+    );
+}

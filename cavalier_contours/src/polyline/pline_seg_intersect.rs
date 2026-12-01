@@ -74,8 +74,10 @@ where
     }
 }
 
+/// An arc as its intersects are found: a point lies on it where it is within epsilon of its circle
+/// and in its sweep, or within epsilon past an end of it.
 #[derive(Copy, Clone)]
-struct ArcGeometry<T>
+pub(crate) struct ArcGeometry<T>
 where
     T: Real,
 {
@@ -90,7 +92,7 @@ where
     T: Real,
 {
     #[inline]
-    fn new(
+    pub(crate) fn new(
         center: Vector2<T>,
         start: Vector2<T>,
         end: Vector2<T>,
@@ -114,7 +116,7 @@ where
     }
 
     #[inline]
-    fn point_lies_on_arc(&self, point: Vector2<T>) -> bool {
+    pub(crate) fn point_lies_on_arc(&self, point: Vector2<T>) -> bool {
         let distance_squared = dist_squared(point, self.sweep.center);
         distance_squared < self.radius_upper_bound_squared
             && (self.radius_lower_bound < T::zero()

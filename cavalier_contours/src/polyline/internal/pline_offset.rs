@@ -414,9 +414,16 @@ enum ContactRelationKind {
 /// The forward distance orders occurrences on the segment. A `(node, raw_segment)` pair is unique,
 /// but an occurrence can take part in several contact relations when more than two segments meet
 /// at one contact node.
+///
+/// Its point is where slices on the segment start and end: the node's point, or, where that is
+/// more than `pos_equal_eps` off the segment, the contact as it was found on the segment. A contact
+/// found within `pos_equal_eps` of a node is that node's, and is itself up to `pos_equal_eps` off
+/// its segments, so the node's point (the first contact found there) may be up to twice that from
+/// the segment of a later one. Either way the point is within `pos_equal_eps` of the node's.
 struct ContactOccurrence<T> {
     node_id: ContactNodeId,
     raw_segment: usize,
+    point: Vector2<T>,
     distance_from_segment_start: T,
 }
 
@@ -530,12 +537,6 @@ where
         (point.x / pos_equal_eps).floor().to_i64()?,
         (point.y / pos_equal_eps).floor().to_i64()?,
     ))
-}
-
-impl<T: Copy> ContactOccurrence<T> {
-    fn point(&self, nodes: &[ContactNode<T>]) -> Vector2<T> {
-        nodes[self.node_id.0].point
-    }
 }
 
 /// One validated forward span of the primary raw offset with optional occurrence IDs at its
@@ -746,20 +747,38 @@ where
     /// Returns the unique occurrence for this node and raw segment.
     ///
     /// A report at a segment end uses the outgoing segment when one exists. The occurrence stores
-    /// its forward distance and is added to `dissection_points`.
+    /// its forward distance and is added to `dissection_points`. Its point is the node's, or
+    /// `reported` (the contact as found on `segment_index`, within `pos_equal_eps` of the node's
+    /// point) where the node's point is more than `pos_equal_eps` off the segment.
     fn add_occurrence<P>(
         &mut self,
         raw_offset: &P,
         node_id: ContactNodeId,
         segment_index: usize,
+        reported: Vector2<T>,
         pos_equal_eps: T,
     ) -> OccurrenceId
     where
         P: PlineSource<Num = T> + ?Sized,
     {
-        let point = self.nodes[node_id.0].point;
-        let segment_index =
-            canonical_segment_index(raw_offset, segment_index, point, pos_equal_eps);
+        let on_segment = |segment_index: usize, point: Vector2<T>| {
+            PlineViewData::point_is_on_segment(raw_offset, segment_index, point, pos_equal_eps)
+        };
+        let node_point = self.nodes[node_id.0].point;
+        let (point, segment_index) = {
+            let canonical =
+                canonical_segment_index(raw_offset, segment_index, node_point, pos_equal_eps);
+            // (The first contact of a node is its point: nothing to choose between.)
+            let same = node_point.x == reported.x && node_point.y == reported.y;
+            if same || on_segment(canonical, node_point) {
+                (node_point, canonical)
+            } else {
+                (
+                    reported,
+                    canonical_segment_index(raw_offset, segment_index, reported, pos_equal_eps),
+                )
+            }
+        };
         if let Some(id) = self.nodes[node_id.0]
             .occurrences
             .iter()
@@ -773,6 +792,7 @@ where
         self.occurrences.push(ContactOccurrence {
             node_id,
             raw_segment: segment_index,
+            point,
             distance_from_segment_start: dist_from_segment_start(
                 raw_offset.at(segment_index),
                 raw_offset.at(raw_offset.next_wrapping_index(segment_index)),
@@ -836,10 +856,20 @@ where
         P: PlineSource<Num = T> + ?Sized,
     {
         let node_id = self.find_or_create_node(intersect.point, pos_equal_eps);
-        let occurrence1 =
-            self.add_occurrence(raw_offset, node_id, intersect.start_index1, pos_equal_eps);
-        let occurrence2 =
-            self.add_occurrence(raw_offset, node_id, intersect.start_index2, pos_equal_eps);
+        let occurrence1 = self.add_occurrence(
+            raw_offset,
+            node_id,
+            intersect.start_index1,
+            intersect.point,
+            pos_equal_eps,
+        );
+        let occurrence2 = self.add_occurrence(
+            raw_offset,
+            node_id,
+            intersect.start_index2,
+            intersect.point,
+            pos_equal_eps,
+        );
         self.add_relation(
             node_id,
             occurrence1,
@@ -868,7 +898,7 @@ where
         P: PlineSource<Num = T> + ?Sized,
     {
         let node_id = self.find_or_create_node(point, pos_equal_eps);
-        self.add_occurrence(raw_offset, node_id, segment_index, pos_equal_eps);
+        self.add_occurrence(raw_offset, node_id, segment_index, point, pos_equal_eps);
     }
 
     /// Records both overlap endpoints and their occurrences on the reported primary raw segments.
@@ -885,10 +915,20 @@ where
     {
         for point in [overlap.point1, overlap.point2] {
             let node_id = self.find_or_create_node(point, pos_equal_eps);
-            let occurrence1 =
-                self.add_occurrence(raw_offset, node_id, overlap.start_index1, pos_equal_eps);
-            let occurrence2 =
-                self.add_occurrence(raw_offset, node_id, overlap.start_index2, pos_equal_eps);
+            let occurrence1 = self.add_occurrence(
+                raw_offset,
+                node_id,
+                overlap.start_index1,
+                point,
+                pos_equal_eps,
+            );
+            let occurrence2 = self.add_occurrence(
+                raw_offset,
+                node_id,
+                overlap.start_index2,
+                point,
+                pos_equal_eps,
+            );
             self.add_relation(
                 node_id,
                 occurrence1,
@@ -1236,7 +1276,7 @@ where
         push_slice(
             raw_offset.at(0).pos(),
             0,
-            topology.occurrences[end_occurrence.0].point(&topology.nodes),
+            topology.occurrences[end_occurrence.0].point,
             first_segment_index,
             None,
             Some(end_occurrence),
@@ -1252,9 +1292,9 @@ where
             let start_occurrence = window[0];
             let end_occurrence = window[1];
             push_slice(
-                topology.occurrences[start_occurrence.0].point(&topology.nodes),
+                topology.occurrences[start_occurrence.0].point,
                 segment_index,
-                topology.occurrences[end_occurrence.0].point(&topology.nodes),
+                topology.occurrences[end_occurrence.0].point,
                 segment_index,
                 Some(start_occurrence),
                 Some(end_occurrence),
@@ -1266,14 +1306,14 @@ where
             if let Some((next_segment_index, next_points)) = entries.peek().copied() {
                 let end_occurrence = next_points[0];
                 (
-                    topology.occurrences[end_occurrence.0].point(&topology.nodes),
+                    topology.occurrences[end_occurrence.0].point,
                     next_segment_index,
                     Some(end_occurrence),
                 )
             } else if raw_offset.is_closed() {
                 let end_occurrence = first_points[0];
                 (
-                    topology.occurrences[end_occurrence.0].point(&topology.nodes),
+                    topology.occurrences[end_occurrence.0].point,
                     first_segment_index,
                     Some(end_occurrence),
                 )
@@ -1285,7 +1325,7 @@ where
                 )
             };
         push_slice(
-            topology.occurrences[start_occurrence.0].point(&topology.nodes),
+            topology.occurrences[start_occurrence.0].point,
             segment_index,
             end_point,
             end_segment,
@@ -1952,16 +1992,21 @@ where
     }
     for slice in &topology.slices {
         if let Some(occurrence) = slice.start_occurrence {
-            debug_assert!(slice.view_data.updated_start.pos().fuzzy_eq_eps(
-                topology.occurrences[occurrence.0].point(&topology.nodes),
-                pos_equal_eps
-            ));
+            debug_assert!(
+                slice
+                    .view_data
+                    .updated_start
+                    .pos()
+                    .fuzzy_eq_eps(topology.occurrences[occurrence.0].point, pos_equal_eps)
+            );
         }
         if let Some(occurrence) = slice.end_occurrence {
-            debug_assert!(slice.view_data.end_point.fuzzy_eq_eps(
-                topology.occurrences[occurrence.0].point(&topology.nodes),
-                pos_equal_eps
-            ));
+            debug_assert!(
+                slice
+                    .view_data
+                    .end_point
+                    .fuzzy_eq_eps(topology.occurrences[occurrence.0].point, pos_equal_eps)
+            );
         }
     }
 }
@@ -2304,6 +2349,7 @@ mod tests {
             .map(|raw_segment| ContactOccurrence {
                 node_id: ContactNodeId(0),
                 raw_segment: *raw_segment,
+                point: Vector2::zero(),
                 distance_from_segment_start: 0.0,
             })
             .collect::<Vec<_>>();
@@ -2339,6 +2385,7 @@ mod tests {
             topology.occurrences.push(ContactOccurrence {
                 node_id: ContactNodeId(0),
                 raw_segment,
+                point: Vector2::zero(),
                 distance_from_segment_start: 0.0,
             });
             topology.nodes[0].occurrences.push(occurrence_id);
@@ -2352,21 +2399,25 @@ mod tests {
             ContactOccurrence {
                 node_id: ContactNodeId(1),
                 raw_segment: 1,
+                point: Vector2::zero(),
                 distance_from_segment_start: 2.0,
             },
             ContactOccurrence {
                 node_id: ContactNodeId(0),
                 raw_segment: 0,
+                point: Vector2::zero(),
                 distance_from_segment_start: 2.0,
             },
             ContactOccurrence {
                 node_id: ContactNodeId(0),
                 raw_segment: 0,
+                point: Vector2::zero(),
                 distance_from_segment_start: 1.0,
             },
             ContactOccurrence {
                 node_id: ContactNodeId(0),
                 raw_segment: 1,
+                point: Vector2::zero(),
                 distance_from_segment_start: 1.0,
             },
         ];
@@ -2652,11 +2703,13 @@ mod tests {
             ContactOccurrence {
                 node_id: ContactNodeId(0),
                 raw_segment: 0,
+                point: Vector2::zero(),
                 distance_from_segment_start: 0.0,
             },
             ContactOccurrence {
                 node_id: ContactNodeId(1),
                 raw_segment: 1,
+                point: Vector2::new(1e-8, 0.0),
                 distance_from_segment_start: 0.0,
             },
         ];

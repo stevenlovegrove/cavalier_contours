@@ -6,7 +6,10 @@ use crate::{
     polyline::seg_split_at_point,
 };
 
-use super::{PlineSource, PlineVertex, Polyline, seg_arc_radius_and_center, seg_closest_point};
+use super::{
+    PlineSource, PlineVertex, Polyline, pline_seg_intersect::ArcGeometry,
+    seg_arc_radius_and_center, seg_closest_point,
+};
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
@@ -628,6 +631,58 @@ where
     /// Epsilon value to be used by [`PlineViewData::validate_for_source`].
     const VALIDATION_EPS: f64 = 1e-5;
 
+    /// Whether `point` is on the segment of `source` starting at `seg_index`, as view data's start
+    /// and end points are checked to be ([`PlineViewData::validate_for_source_eps`]): on top of
+    /// one of its ends, or of its nearest point on the segment, within `pos_equal_eps` and the
+    /// rounding of their coordinates, or on an arc as its intersects are found on it.
+    pub(crate) fn point_is_on_segment<P>(
+        source: &P,
+        seg_index: usize,
+        point: Vector2<T>,
+        pos_equal_eps: T,
+    ) -> bool
+    where
+        P: PlineSource<Num = T> + ?Sized,
+    {
+        let validation_eps = T::from(Self::VALIDATION_EPS).unwrap();
+        let v1 = source.at(seg_index);
+        let v2 = source.at(source.next_wrapping_index(seg_index));
+        let mut magnitude = [v1.x, v1.y, v2.x, v2.y, point.x, point.y]
+            .into_iter()
+            .fold(T::zero(), |m, c| num_traits::real::Real::max(m, c.abs()));
+        // (An arc's nearest point is found through its center and radius, of a shallow arc far
+        // larger than its ends' coordinates: their rounding too.)
+        if !v1.bulge_is_zero() {
+            let (r, c) = seg_arc_radius_and_center(v1, v2);
+            magnitude = [c.x.abs(), c.y.abs(), r]
+                .into_iter()
+                .fold(magnitude, num_traits::real::Real::max);
+        }
+        let on_seg_eps = pos_equal_eps + T::two() * T::epsilon() * magnitude;
+        if point.fuzzy_eq_eps(v1.pos(), on_seg_eps) || point.fuzzy_eq_eps(v2.pos(), on_seg_eps) {
+            return true;
+        }
+        let closest_point = seg_closest_point(v1, v2, point, validation_eps);
+        if closest_point.fuzzy_eq_eps(point, on_seg_eps) {
+            return true;
+        }
+        // (An arc's intersects are found where a point is within epsilon of its circle and within
+        // epsilon past an end along it: up to sqrt(2) epsilon from that end on a coordinate, where
+        // the arc is not along an axis there. Such a point is on it as it was found on it.)
+        !v1.bulge_is_zero() && {
+            let (radius, center) = seg_arc_radius_and_center(v1, v2);
+            ArcGeometry::new(
+                center,
+                v1.pos(),
+                v2.pos(),
+                v1.bulge_is_neg(),
+                radius,
+                on_seg_eps,
+            )
+            .point_lies_on_arc(point)
+        }
+    }
+
     /// Checks that this slice's properties are valid for the source polyline provided.
     ///
     /// This method is public only so tests and debugging tools can validate manually constructed
@@ -672,26 +727,7 @@ where
         let validation_eps = T::from(Self::VALIDATION_EPS).unwrap();
 
         let point_is_on_segment = |seg_index, point: Vector2<T>| {
-            let v1 = source.at(seg_index);
-            let v2 = source.at(source.next_wrapping_index(seg_index));
-            let mut magnitude = [v1.x, v1.y, v2.x, v2.y, point.x, point.y]
-                .into_iter()
-                .fold(T::zero(), |m, c| num_traits::real::Real::max(m, c.abs()));
-            // (An arc's nearest point is found through its center and radius, of a shallow arc far
-            // larger than its ends' coordinates: their rounding too.)
-            if !v1.bulge_is_zero() {
-                let (r, c) = seg_arc_radius_and_center(v1, v2);
-                magnitude = [c.x.abs(), c.y.abs(), r]
-                    .into_iter()
-                    .fold(magnitude, num_traits::real::Real::max);
-            }
-            let on_seg_eps = pos_equal_eps + T::two() * T::epsilon() * magnitude;
-            if point.fuzzy_eq_eps(v1.pos(), on_seg_eps) || point.fuzzy_eq_eps(v2.pos(), on_seg_eps)
-            {
-                return true;
-            }
-            let closest_point = seg_closest_point(v1, v2, point, validation_eps);
-            closest_point.fuzzy_eq_eps(point, on_seg_eps)
+            Self::point_is_on_segment(source, seg_index, point, pos_equal_eps)
         };
         // check that updated start lies on the source polyline according to start index segment
         let check_on_segment = pos_equal_eps != T::zero();
@@ -709,10 +745,18 @@ where
             };
         }
 
-        // end point should never lie directly on top of end index segment start
+        // end point should never lie directly on top of end index segment start. Where the view is
+        // on one segment, that start is not in the view (the updated start is in its place), and
+        // the end point may be on top of it with the updated start between the two and not on top
+        // of the end point: two places are one where each coordinate is within epsilon, which does
+        // not carry from one pair to the next. Such a view is not collapsed, and is valid.
         if self
             .end_point
             .fuzzy_eq_eps(source.at(end_index).pos(), pos_equal_eps)
+            && (self.end_index_offset != 0
+                || self
+                    .end_point
+                    .fuzzy_eq_eps(self.updated_start.pos(), pos_equal_eps))
         {
             return ViewDataValidation::EndPointOnFinalOffsetVertex {
                 end_point: self.end_point,
